@@ -127,7 +127,8 @@ public static class DefaultPlaybook
         ExcludedDomains:
         [
             "google.com", "alphabet.com", "meta.com", "facebook.com", "amazon.com", "microsoft.com",
-            "apple.com", "netflix.com", "nvidia.com", "openai.com", "anthropic.com", "databricks.com",
+            "apple.com", "netflix.com", "nvidia.com", "amd.com", "openai.com", "anthropic.com",
+            "claude.com", "claude.ai", "databricks.com", "llvm.org", "apache.org", "linuxfoundation.org",
             "snowflake.com", "salesforce.com", "oracle.com", "ibm.com", "cisco.com", "intel.com",
             "uber.com", "airbnb.com", "stripe.com", "cloudflare.com", "datadoghq.com", "palantir.com",
             "accenture.com", "deloitte.com", "mckinsey.com", "bcg.com", "bain.com", "infosys.com",
