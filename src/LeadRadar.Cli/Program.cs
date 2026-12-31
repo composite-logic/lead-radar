@@ -1,14 +1,51 @@
 using System;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace LeadRadar.Cli;
 
-/// <summary>Entry point placeholder replaced in Task 4.</summary>
+/// <summary>
+/// Application entry point for the <c>lead-radar</c> CLI.
+/// </summary>
 public static class Program
 {
-    /// <summary>Main entry point.</summary>
-    public static int Main(string[] args)
+    /// <summary>Parses global flags, builds the validated DI container, and dispatches the CLI command.</summary>
+    public static async Task<int> Main(string[] args)
     {
         ArgumentNullException.ThrowIfNull(args);
-        return 0;
+
+        var (_, _, options) = CliCommandRouter.ParseArgs(args);
+        var dbPath = options.TryGetValue("db", out var customDb) && !string.IsNullOrWhiteSpace(customDb)
+            ? customDb
+            : Path.Combine(".lead-radar", "leads.db");
+
+        options.TryGetValue("playbook", out var playbookPath);
+        var githubToken = Environment.GetEnvironmentVariable("GITHUB_TOKEN");
+
+        using var cts = new CancellationTokenSource();
+        Console.CancelKeyPress += (_, e) =>
+        {
+            e.Cancel = true;
+            cts.Cancel();
+        };
+
+        try
+        {
+            await using var provider = ServiceRegistration.BuildServiceProvider(o =>
+            {
+                o.DatabasePath = dbPath;
+                o.PlaybookPath = playbookPath;
+                o.GitHubToken = githubToken;
+            });
+
+            var router = new CliCommandRouter(provider, Console.Out, Console.Error);
+            return await router.ExecuteAsync(args, cts.Token);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            await Console.Error.WriteLineAsync($"Startup error: {ex.Message}");
+            return 1;
+        }
     }
 }

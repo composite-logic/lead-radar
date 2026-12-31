@@ -1,0 +1,445 @@
+{
+  "version": 1,
+  "minQualifyingScore": 45,
+  "referenceUtcNow": "2026-12-30T12:00:00Z",
+  "cases": [
+    {
+      "caseId": "pos-mh-01-bedrock-loop",
+      "description": "Mid-market AI SaaS with runaway LangGraph loop on AWS Bedrock",
+      "expectedQualify": true,
+      "expectedOfferTrack": "MeterHoldShadowPilot",
+      "signals": [
+        {
+          "externalId": "g-01",
+          "sourceKind": "GitHubIssue",
+          "companyName": "PulseAgent",
+          "domain": "pulseagent.ai",
+          "sourceUrl": "https://github.com/pulseagent/runtime/issues/14",
+          "title": "Runaway LangGraph agent loop caused AWS Bedrock token spike",
+          "bodyText": "Tool call loop retried infinitely and burned through our LLM bill with no spend cap on AWS Bedrock.",
+          "daysAgo": 2,
+          "hasVerifiedOrgProfile": true
+        }
+      ]
+    },
+    {
+      "caseId": "pos-mh-02-retry-storm",
+      "description": "GitHub + ATS triangulated OpenAI retry storm and cost cap pain",
+      "expectedQualify": true,
+      "expectedOfferTrack": "MeterHoldShadowPilot",
+      "signals": [
+        {
+          "externalId": "g-02a",
+          "sourceKind": "GitHubIssue",
+          "companyName": "FlowMetric",
+          "domain": "flowmetric.io",
+          "sourceUrl": "https://github.com/flowmetric/agents/issues/88",
+          "title": "Retry storm on OpenAI tool calling burning token budget",
+          "bodyText": "Agent runtime hit infinite loop and spiked AI margin COGS on AWS Lambda.",
+          "daysAgo": 4,
+          "hasVerifiedOrgProfile": true
+        },
+        {
+          "externalId": "g-02b",
+          "sourceKind": "AtsJobBoard",
+          "companyName": "FlowMetric",
+          "domain": "flowmetric.io",
+          "sourceUrl": "https://boards.greenhouse.io/flowmetric/jobs/201",
+          "title": "Staff AI Platform Engineer (AWS / Agents)",
+          "bodyText": "Own deterministic agent guardrails and LLM cost controls on AWS.",
+          "daysAgo": 3,
+          "hasVerifiedOrgProfile": true,
+          "openAiAwsRoleCount": 2,
+          "salaryBandHint": "$210k-$250k"
+        }
+      ]
+    },
+    {
+      "caseId": "pos-mh-03-hn-llm-bill",
+      "description": "HN hiring post explicitly citing AI margin and token budget caps",
+      "expectedQualify": true,
+      "expectedOfferTrack": "MeterHoldShadowPilot",
+      "signals": [
+        {
+          "externalId": "g-03",
+          "sourceKind": "HackerNewsHiring",
+          "companyName": "LedgerPilot",
+          "domain": "ledgerpilot.io",
+          "sourceUrl": "https://news.ycombinator.com/item?id=9003",
+          "title": "LedgerPilot | Principal AI Infrastructure Engineer | $220k-$260k",
+          "bodyText": "We run CrewAI and Bedrock agents on AWS ECS and need hard token budget caps to protect AI margin and prevent runaway agent spend.",
+          "daysAgo": 6,
+          "salaryBandHint": "$220k-$260k"
+        }
+      ]
+    },
+    {
+      "caseId": "pos-mh-04-blog-prompt-loop",
+      "description": "Engineering blog describing prompt loop and DynamoDB throttling",
+      "expectedQualify": true,
+      "expectedOfferTrack": "MeterHoldShadowPilot",
+      "signals": [
+        {
+          "externalId": "g-04a",
+          "sourceKind": "EngineeringBlog",
+          "companyName": "CartLogic",
+          "domain": "cartlogic.io",
+          "sourceUrl": "https://cartlogic.io/blog/postmortem-llm-bill",
+          "title": "How a prompt loop doubled our LLM cost and triggered DynamoDB throttling",
+          "bodyText": "Our LangChain agent runtime entered a tool call loop on AWS Lambda, hitting Bedrock 429s and a surprise AI bill.",
+          "daysAgo": 8,
+          "hasVerifiedOrgProfile": true
+        },
+        {
+          "externalId": "g-04b",
+          "sourceKind": "StatuspageIncident",
+          "companyName": "CartLogic",
+          "domain": "cartlogic.io",
+          "sourceUrl": "https://status.cartlogic.io/incidents/44",
+          "title": "Elevated 429 rate limits and inference timeout",
+          "bodyText": "Degraded performance across AI inference endpoints.",
+          "daysAgo": 7
+        }
+      ]
+    },
+    {
+      "caseId": "pos-sprint-01-bedrock-hiring",
+      "description": "Greenhouse ATS hiring multiple Staff AWS Bedrock and LangGraph engineers",
+      "expectedQualify": true,
+      "expectedOfferTrack": "ProductionAiUnlockSprint",
+      "signals": [
+        {
+          "externalId": "g-05",
+          "sourceKind": "AtsJobBoard",
+          "companyName": "KestrelOps",
+          "domain": "kestrelops.io",
+          "sourceUrl": "https://boards.greenhouse.io/kestrelops/jobs/11",
+          "title": "Staff AI Platform Engineer (AWS Bedrock / LangGraph)",
+          "bodyText": "Build production AI agents on Amazon Bedrock, AWS Lambda, DynamoDB, and Terraform with circuit breakers and dead letter queues.",
+          "daysAgo": 5,
+          "hasVerifiedOrgProfile": true,
+          "openAiAwsRoleCount": 3,
+          "salaryBandHint": "$215k-$255k"
+        }
+      ]
+    },
+    {
+      "caseId": "pos-sprint-02-incident-plus-ats",
+      "description": "AI SaaS with Ashby AI platform roles plus recent Statuspage outage",
+      "expectedQualify": true,
+      "expectedOfferTrack": "ProductionAiUnlockSprint",
+      "signals": [
+        {
+          "externalId": "g-06a",
+          "sourceKind": "AtsJobBoard",
+          "companyName": "VerityHealth",
+          "domain": "verityhealth.ai",
+          "sourceUrl": "https://jobs.ashbyhq.com/verityhealth/88",
+          "title": "Principal LLM Infrastructure & AWS Engineer",
+          "bodyText": "Scale Anthropic and Bedrock inference on AWS ECS and Step Functions for production AI agent workflows.",
+          "daysAgo": 4,
+          "hasVerifiedOrgProfile": true,
+          "openAiAwsRoleCount": 2
+        },
+        {
+          "externalId": "g-06b",
+          "sourceKind": "StatuspageIncident",
+          "companyName": "VerityHealth",
+          "domain": "verityhealth.ai",
+          "sourceUrl": "https://status.verityhealth.ai/incidents/19",
+          "title": "Latency spike and OpenAI rate limit degradation",
+          "bodyText": "Elevated error rates and inference timeout on production agent workflow.",
+          "daysAgo": 3
+        }
+      ]
+    },
+    {
+      "caseId": "pos-sprint-03-hn-founding-ai",
+      "description": "HN Who is hiring seeking Founding AI & AWS Platform Engineer",
+      "expectedQualify": true,
+      "expectedOfferTrack": "ProductionAiUnlockSprint",
+      "signals": [
+        {
+          "externalId": "g-07",
+          "sourceKind": "HackerNewsHiring",
+          "companyName": "SignalFoundry",
+          "domain": "signalfoundry.io",
+          "sourceUrl": "https://news.ycombinator.com/item?id=9007",
+          "title": "SignalFoundry | Founding AI Platform Engineer | Remote | $200k-$240k",
+          "bodyText": "Taking LangGraph and Anthropic MCP server agents to production on AWS Lambda, EventBridge, and DynamoDB with strict reliability guardrails.",
+          "daysAgo": 7,
+          "salaryBandHint": "$200k-$240k"
+        }
+      ]
+    },
+    {
+      "caseId": "pos-sprint-04-github-throttling",
+      "description": "Org GitHub issue on Bedrock 429 throttling and Lambda timeouts",
+      "expectedQualify": true,
+      "expectedOfferTrack": "ProductionAiUnlockSprint",
+      "signals": [
+        {
+          "externalId": "g-08",
+          "sourceKind": "GitHubIssue",
+          "companyName": "DocStream",
+          "domain": "docstream.ai",
+          "sourceUrl": "https://github.com/docstream/platform/issues/31",
+          "title": "Amazon Bedrock 429 throttling cascades across AWS Lambda workers",
+          "bodyText": "Our AI agent pipeline hits rate limit throttling and inference timeout without circuit breaker or dead letter queue isolation.",
+          "daysAgo": 5,
+          "hasVerifiedOrgProfile": true
+        }
+      ]
+    },
+    {
+      "caseId": "pos-diag-01-finops-nat-gw",
+      "description": "SaaS team hiring Staff AWS FinOps Engineer to slash NAT Gateway & CloudWatch costs",
+      "expectedQualify": true,
+      "expectedOfferTrack": "AiMarginDiagnostic",
+      "signals": [
+        {
+          "externalId": "g-09",
+          "sourceKind": "HackerNewsHiring",
+          "companyName": "CloudLedger",
+          "domain": "cloudledger.io",
+          "sourceUrl": "https://news.ycombinator.com/item?id=9009",
+          "title": "CloudLedger | Staff Cloud FinOps Engineer (AWS) | $190k-$230k",
+          "bodyText": "Eliminate NAT Gateway bloat, CloudWatch log cost, and AWS Lambda bill shock across our serverless platform.",
+          "daysAgo": 5,
+          "hasVerifiedOrgProfile": true,
+          "salaryBandHint": "$190k-$230k"
+        }
+      ]
+    },
+    {
+      "caseId": "pos-diag-02-dynamo-cost",
+      "description": "GitHub Org issue + Lever ATS role for DynamoDB throttling and AWS bill shock",
+      "expectedQualify": true,
+      "expectedOfferTrack": "AiMarginDiagnostic",
+      "signals": [
+        {
+          "externalId": "g-10a",
+          "sourceKind": "GitHubIssue",
+          "companyName": "FreightGrid",
+          "domain": "freightgrid.io",
+          "sourceUrl": "https://github.com/freightgrid/infra/issues/77",
+          "title": "AWS bill shock from NAT Gateway data transfer cost and DynamoDB throttling",
+          "bodyText": "Cloud spend jumped 40% this quarter due to Lambda concurrency bursts and CloudWatch logs.",
+          "daysAgo": 4,
+          "hasVerifiedOrgProfile": true
+        },
+        {
+          "externalId": "g-10b",
+          "sourceKind": "AtsJobBoard",
+          "companyName": "FreightGrid",
+          "domain": "freightgrid.io",
+          "sourceUrl": "https://jobs.lever.co/freightgrid/55",
+          "title": "Senior AWS Cloud Infrastructure & FinOps Engineer",
+          "bodyText": "Optimize AWS cost, EKS cost, and serverless Terraform architecture.",
+          "daysAgo": 3,
+          "hasVerifiedOrgProfile": true,
+          "openAiAwsRoleCount": 2
+        }
+      ]
+    },
+    {
+      "caseId": "pos-diag-03-blog-lambda-cost",
+      "description": "Engineering blog on AWS Lambda cold starts, CloudWatch logs, and cloud spend",
+      "expectedQualify": true,
+      "expectedOfferTrack": "AiMarginDiagnostic",
+      "signals": [
+        {
+          "externalId": "g-11a",
+          "sourceKind": "EngineeringBlog",
+          "companyName": "RetailPulse",
+          "domain": "retailpulse.io",
+          "sourceUrl": "https://retailpulse.io/blog/taming-aws-bill",
+          "title": "Diagnosing AWS bill shock: NAT Gateway, CloudWatch log cost, and Lambda timeouts",
+          "bodyText": "Our AWS serverless microservices hit DynamoDB throttling and unexpected data transfer cost spikes.",
+          "daysAgo": 6,
+          "hasVerifiedOrgProfile": true
+        },
+        {
+          "externalId": "g-11b",
+          "sourceKind": "StatuspageIncident",
+          "companyName": "RetailPulse",
+          "domain": "retailpulse.io",
+          "sourceUrl": "https://status.retailpulse.io/incidents/9",
+          "title": "Elevated error rates due to DynamoDB throttling",
+          "bodyText": "Service disruption during traffic burst.",
+          "daysAgo": 5
+        }
+      ]
+    },
+    {
+      "caseId": "pos-diag-04-ats-finops",
+      "description": "Greenhouse ATS hiring Senior FinOps Engineer for AWS cost & resilience",
+      "expectedQualify": true,
+      "expectedOfferTrack": "AiMarginDiagnostic",
+      "signals": [
+        {
+          "externalId": "g-12",
+          "sourceKind": "AtsJobBoard",
+          "companyName": "PayOrbit",
+          "domain": "payorbit.io",
+          "sourceUrl": "https://boards.greenhouse.io/payorbit/jobs/444",
+          "title": "Senior FinOps Engineer (AWS / Terraform / Cloud Cost)",
+          "bodyText": "Audit AWS bill, NAT Gateway, idle EC2, CloudWatch log cost, and multi-region failover across production accounts.",
+          "daysAgo": 4,
+          "hasVerifiedOrgProfile": true,
+          "openAiAwsRoleCount": 2,
+          "salaryBandHint": "$185k-$220k"
+        }
+      ]
+    },
+    {
+      "caseId": "neg-01-faang-meta",
+      "description": "Hyperscaler Meta must be hard-excluded",
+      "expectedQualify": false,
+      "expectedOfferTrack": null,
+      "signals": [
+        {
+          "externalId": "n-01",
+          "sourceKind": "GitHubIssue",
+          "companyName": "Meta",
+          "domain": "meta.com",
+          "sourceUrl": "https://github.com/facebook/repo/issues/1",
+          "title": "Runaway agent loop and AWS Bedrock token spike",
+          "bodyText": "Infinite loop burning LLM cost and DynamoDB throttling.",
+          "daysAgo": 1,
+          "hasVerifiedOrgProfile": true
+        }
+      ]
+    },
+    {
+      "caseId": "neg-02-faang-nvidia",
+      "description": "Hyperscaler NVIDIA must be hard-excluded",
+      "expectedQualify": false,
+      "expectedOfferTrack": null,
+      "signals": [
+        {
+          "externalId": "n-02",
+          "sourceKind": "AtsJobBoard",
+          "companyName": "NVIDIA",
+          "domain": "nvidia.com",
+          "sourceUrl": "https://boards.greenhouse.io/nvidia/jobs/1",
+          "title": "Staff AI Platform & AWS FinOps Engineer",
+          "bodyText": "Optimize AWS Bedrock and LangGraph agents.",
+          "daysAgo": 1,
+          "hasVerifiedOrgProfile": true,
+          "openAiAwsRoleCount": 5
+        }
+      ]
+    },
+    {
+      "caseId": "neg-03-faang-google",
+      "description": "Hyperscaler Google must be hard-excluded",
+      "expectedQualify": false,
+      "expectedOfferTrack": null,
+      "signals": [
+        {
+          "externalId": "n-03",
+          "sourceKind": "HackerNewsHiring",
+          "companyName": "Google",
+          "domain": "google.com",
+          "sourceUrl": "https://news.ycombinator.com/item?id=8003",
+          "title": "Staff AI Agent Infrastructure Engineer",
+          "bodyText": "Prevent runaway agent loops and token spikes.",
+          "daysAgo": 2
+        }
+      ]
+    },
+    {
+      "caseId": "neg-04-edu-stanford",
+      "description": "University .edu domain must be hard-excluded",
+      "expectedQualify": false,
+      "expectedOfferTrack": null,
+      "signals": [
+        {
+          "externalId": "n-04",
+          "sourceKind": "GitHubIssue",
+          "companyName": "Stanford AI Lab",
+          "domain": "stanford.edu",
+          "sourceUrl": "https://github.com/stanford-nlp/agents/issues/5",
+          "title": "Runaway agent loop on OpenAI burning token budget",
+          "bodyText": "Research benchmark hit infinite loop and high LLM bill.",
+          "daysAgo": 2,
+          "hasVerifiedOrgProfile": true
+        }
+      ]
+    },
+    {
+      "caseId": "neg-05-gov-nasa",
+      "description": "Government .gov domain must be hard-excluded",
+      "expectedQualify": false,
+      "expectedOfferTrack": null,
+      "signals": [
+        {
+          "externalId": "n-05",
+          "sourceKind": "GitHubIssue",
+          "companyName": "NASA",
+          "domain": "nasa.gov",
+          "sourceUrl": "https://github.com/nasa/cloud/issues/2",
+          "title": "AWS Lambda and NAT Gateway cost analysis",
+          "bodyText": "High CloudWatch log cost and AWS bill.",
+          "daysAgo": 3,
+          "hasVerifiedOrgProfile": true
+        }
+      ]
+    },
+    {
+      "caseId": "neg-06-recruiting-agency",
+      "description": "Third-party recruiting agency posting on behalf of client must be excluded",
+      "expectedQualify": false,
+      "expectedOfferTrack": null,
+      "signals": [
+        {
+          "externalId": "n-06",
+          "sourceKind": "HackerNewsHiring",
+          "companyName": "Summit Talent Group",
+          "domain": "summittalent.io",
+          "sourceUrl": "https://news.ycombinator.com/item?id=8006",
+          "title": "Hiring Staff AWS Bedrock & FinOps Engineer",
+          "bodyText": "We are a recruiting firm hiring on behalf of our client for a retained search role tackling runaway agent costs on AWS.",
+          "daysAgo": 2
+        }
+      ]
+    },
+    {
+      "caseId": "neg-07-generic-ai-hype",
+      "description": "Generic AI launch announcement with zero AWS/cost/reliability pain must stay below threshold",
+      "expectedQualify": false,
+      "expectedOfferTrack": null,
+      "signals": [
+        {
+          "externalId": "n-07",
+          "sourceKind": "HackerNewsPain",
+          "companyName": "SparkleNotes",
+          "domain": "sparklenotes.io",
+          "sourceUrl": "https://news.ycombinator.com/item?id=8007",
+          "title": "Show HN: We added an AI summary button to our note app",
+          "bodyText": "Try our brand new AI note taking app with dark mode and markdown sync.",
+          "daysAgo": 2
+        }
+      ]
+    },
+    {
+      "caseId": "neg-08-stale-signal",
+      "description": "Old 120-day signal must decay below qualification threshold",
+      "expectedQualify": false,
+      "expectedOfferTrack": null,
+      "signals": [
+        {
+          "externalId": "n-08",
+          "sourceKind": "HackerNewsPain",
+          "companyName": "OldStack",
+          "domain": "oldstack.io",
+          "sourceUrl": "https://news.ycombinator.com/item?id=8008",
+          "title": "Old post about AWS Lambda and Bedrock",
+          "bodyText": "We discussed AWS Lambda timeouts and Bedrock rate limits months ago.",
+          "daysAgo": 120
+        }
+      ]
+    }
+  ]
+}
