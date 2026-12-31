@@ -1,0 +1,36 @@
+# Build outputs
+bin/
+obj/
+artifacts/
+TestResults/
+coverage/
+*.nupkg
+*.snupkg
+
+# Private lead databases & local exports (NEVER commit prospect data!)
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+.lead-radar/
+out/
+local-playbook.json
+domains.local.txt
+feeds.local.txt
+
+# Secrets & environment
+.env
+.env.*
+*.secret
+*.pem
+*.key
+
+# IDE & OS
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+.DS_Store
+Thumbs.db

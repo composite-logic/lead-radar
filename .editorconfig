@@ -1,0 +1,28 @@
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+indent_style = space
+indent_size = 4
+trim_trailing_whitespace = true
+
+[*.{json,yml,yaml,xml,csproj,props,sln}]
+indent_size = 2
+
+[*.cs]
+# Domain/email canonicalization per RFC 1035 / RFC 5321 intentionally uses lowercase
+dotnet_diagnostic.CA1308.severity = none
+# ConfigureAwait(false) is unnecessary for CLI/background console apps targeting .NET 10
+dotnet_diagnostic.CA2007.severity = none
+# Allow clean Uri or string URLs in domain value objects and DTOs
+dotnet_diagnostic.CA1054.severity = none
+dotnet_diagnostic.CA1055.severity = none
+dotnet_diagnostic.CA1056.severity = none
+
+[tests/**/*.cs]
+dotnet_diagnostic.CS1591.severity = none
+dotnet_diagnostic.CA1707.severity = none
+dotnet_diagnostic.CA1861.severity = none
+dotnet_diagnostic.CA2000.severity = none

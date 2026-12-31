@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsAotCompatible>true</IsAotCompatible>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <RootNamespace>LeadRadar.Core</RootNamespace>
+    <AssemblyName>LeadRadar.Core</AssemblyName>
+  </PropertyGroup>
+  <!-- ZERO third-party NuGet dependencies allowed in LeadRadar.Core (enforced by ArchitectureGuardTests) -->
+</Project>
