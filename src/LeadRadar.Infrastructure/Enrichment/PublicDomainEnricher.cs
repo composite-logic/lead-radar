@@ -110,11 +110,19 @@ public sealed class PublicDomainEnricher : ICompanyEnricher
                     continue;
                 }
 
-                var createdAt = inc.CreatedAt ?? _timeProvider.GetUtcNow();
-                if (createdAt < cutoff)
+                // Skip planned maintenance and zero-impact informational notices.
+                if (string.Equals(inc.Impact, "none", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(inc.Status, "scheduled", StringComparison.OrdinalIgnoreCase))
                 {
                     continue;
                 }
+
+                if (!inc.CreatedAt.HasValue || inc.CreatedAt.Value < cutoff)
+                {
+                    continue;
+                }
+
+                var createdAt = inc.CreatedAt.Value;
 
                 results.Add(new RawSignal(
                     ExternalId: $"status-{domain.Value}-{inc.Id}",
@@ -186,6 +194,7 @@ public sealed class PublicDomainEnricher : ICompanyEnricher
                 }
             }
             catch (OperationCanceledException) { throw; }
+            catch (SsrfBlockedException) { return []; }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
                 // Continue probing fallback public feed paths.

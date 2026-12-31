@@ -95,16 +95,41 @@ public sealed class PipelineAndUseCasesTests
                 .OrderBy(l => l.NextFollowUpAt);
 
             var hotNew = _leads.Values
-                .Where(l => l.Status == LeadStatus.New && l.Score.Total >= 60)
+                .Where(l => l.Status == LeadStatus.New && l.Score.Total >= 55)
                 .OrderByDescending(l => l.Score.Total)
                 .Take(maxHotNewLeads);
 
             return Task.FromResult<IReadOnlyList<Lead>>(dueFollowUps.Concat(hotNew).DistinctBy(l => l.Domain.Value).ToList());
         }
 
-        public Task UpsertLeadAsync(Lead lead, CancellationToken cancellationToken)
+        public Task UpsertScannedLeadAsync(Lead lead, CancellationToken cancellationToken)
+        {
+            if (_leads.TryGetValue(lead.Domain.Value, out var existing))
+            {
+                _leads[lead.Domain.Value] = lead with
+                {
+                    Status = existing.Status,
+                    DismissalReason = existing.DismissalReason,
+                    Notes = existing.Notes,
+                    NextFollowUpAt = existing.NextFollowUpAt
+                };
+            }
+            else
+            {
+                _leads[lead.Domain.Value] = lead;
+            }
+
+            return Task.CompletedTask;
+        }
+
+        public Task UpdateTriageAsync(Lead lead, SuppressionEntry? suppression, CancellationToken cancellationToken)
         {
             _leads[lead.Domain.Value] = lead;
+            if (suppression is not null)
+            {
+                _suppressions.Add(suppression.Pattern);
+            }
+
             return Task.CompletedTask;
         }
 
@@ -120,8 +145,17 @@ public sealed class PipelineAndUseCasesTests
         public Task<IReadOnlyList<SuppressionEntry>> ListSuppressionsAsync(CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<SuppressionEntry>>(_suppressions.Select(p => new SuppressionEntry(p, DismissalReason.Agency, DateTimeOffset.UtcNow, null)).ToList());
 
-        public Task SaveScanRunAsync(ScanRun run, CancellationToken cancellationToken)
+        public Task SaveScanRunAsync(ScanRun run, IReadOnlyCollection<string> touchedDomains, CancellationToken cancellationToken)
         {
+            var touched = new HashSet<string>(touchedDomains, StringComparer.OrdinalIgnoreCase);
+            foreach (var key in _leads.Keys.ToList())
+            {
+                if (!touched.Contains(key))
+                {
+                    _leads[key] = _leads[key] with { IsNewSinceLastRun = false, LastScoreDelta = 0 };
+                }
+            }
+
             _runs.Add(run);
             return Task.CompletedTask;
         }
@@ -150,7 +184,7 @@ public sealed class PipelineAndUseCasesTests
             [],
             now.AddDays(-5));
         var contactedLead = existingLead.ApplyTriage(LeadStatus.Contacted, "Sent Touch 1", now.AddDays(3), DismissalReason.None, now.AddDays(-2));
-        await repo.UpsertLeadAsync(contactedLead, CancellationToken.None);
+        await repo.UpsertScannedLeadAsync(contactedLead, CancellationToken.None);
 
         var goodSource = new FakeSignalSource("hn",
         [

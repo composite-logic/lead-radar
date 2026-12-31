@@ -28,13 +28,13 @@ public sealed class ArchitectureGuardTests
     {
         var repoRoot = FindRepoRoot();
         var coreDir = Path.Combine(repoRoot, "src", "LeadRadar.Core");
-        var forbiddenPrefixes = new[]
+        var forbiddenTokens = new[]
         {
-            "using Microsoft.Data.Sqlite",
-            "using Microsoft.Extensions.",
-            "using System.Net.Http",
-            "using LeadRadar.Infrastructure",
-            "using LeadRadar.Cli"
+            "Microsoft.Data.Sqlite",
+            "Microsoft.Extensions.",
+            "System.Net.Http",
+            "LeadRadar.Infrastructure",
+            "LeadRadar.Cli"
         };
 
         var csFiles = Directory.GetFiles(coreDir, "*.cs", SearchOption.AllDirectories)
@@ -44,7 +44,7 @@ public sealed class ArchitectureGuardTests
         foreach (var file in csFiles)
         {
             var content = File.ReadAllText(file);
-            foreach (var forbidden in forbiddenPrefixes)
+            foreach (var forbidden in forbiddenTokens)
             {
                 Assert.DoesNotContain(forbidden, content, StringComparison.Ordinal);
             }

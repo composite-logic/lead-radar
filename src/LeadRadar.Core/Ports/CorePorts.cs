@@ -96,8 +96,11 @@ public interface ILeadRepository
     /// <summary>Returns overdue follow-ups plus top untriaged high-score leads for daily action.</summary>
     Task<IReadOnlyList<Lead>> GetDueAsync(DateTimeOffset asOf, int maxHotNewLeads, CancellationToken cancellationToken);
 
-    /// <summary>Idempotently inserts or updates a lead and its child citations/contacts.</summary>
-    Task UpsertLeadAsync(Lead lead, CancellationToken cancellationToken);
+    /// <summary>Idempotently inserts or updates a scanned lead without overwriting concurrent human triage columns.</summary>
+    Task UpsertScannedLeadAsync(Lead lead, CancellationToken cancellationToken);
+
+    /// <summary>Atomically updates human triage status, notes, follow-up date, and optional permanent domain suppression.</summary>
+    Task UpdateTriageAsync(Lead lead, SuppressionEntry? suppression, CancellationToken cancellationToken);
 
     /// <summary>Returns <see langword="true"/> when the domain matches a persisted suppression rule.</summary>
     Task<bool> IsSuppressedAsync(CompanyDomain domain, CancellationToken cancellationToken);
@@ -108,8 +111,8 @@ public interface ILeadRepository
     /// <summary>Lists all active suppression entries.</summary>
     Task<IReadOnlyList<SuppressionEntry>> ListSuppressionsAsync(CancellationToken cancellationToken);
 
-    /// <summary>Records an executed scan run and its delta events.</summary>
-    Task SaveScanRunAsync(ScanRun run, CancellationToken cancellationToken);
+    /// <summary>Records an executed scan run, its delta events, and atomically clears stale delta flags on leads untouched by this run.</summary>
+    Task SaveScanRunAsync(ScanRun run, IReadOnlyCollection<string> touchedDomains, CancellationToken cancellationToken);
 
     /// <summary>Returns the most recent scan run, if any.</summary>
     Task<ScanRun?> GetLatestScanRunAsync(CancellationToken cancellationToken);

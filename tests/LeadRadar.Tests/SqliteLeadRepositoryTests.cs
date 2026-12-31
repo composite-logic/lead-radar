@@ -53,7 +53,7 @@ public sealed class SqliteLeadRepositoryTests : IDisposable
 
         var lead = Lead.CreateNew(domain, "Delta AI", OfferTrack.MeterHoldShadowPilot, score, brief, draft, [citation], [contact], now.AddDays(-3));
         var contacted = lead.ApplyTriage(LeadStatus.Contacted, "Sent Touch 1", now.AddDays(-1), DismissalReason.None, now.AddDays(-2));
-        await repo.UpsertLeadAsync(contacted, CancellationToken.None);
+        await repo.UpsertScannedLeadAsync(contacted, CancellationToken.None);
 
         var fetched = await repo.GetByDomainAsync(domain, CancellationToken.None);
         Assert.NotNull(fetched);
@@ -90,7 +90,7 @@ public sealed class SqliteLeadRepositoryTests : IDisposable
             SourceWarnings: ["[github] rate limited"],
             Events: [new ScanRunEvent(domain, ScanDeltaKind.NewLead, 0, 82, "New lead")]);
 
-        await repo.SaveScanRunAsync(run, CancellationToken.None);
+        await repo.SaveScanRunAsync(run, [domain.Value], CancellationToken.None);
         var latest = await repo.GetLatestScanRunAsync(CancellationToken.None);
         Assert.NotNull(latest);
         Assert.Equal("run-001", latest.RunId);

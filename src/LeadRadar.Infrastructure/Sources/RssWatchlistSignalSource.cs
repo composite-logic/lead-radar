@@ -18,7 +18,7 @@ using LeadRadar.Infrastructure.Telemetry;
 namespace LeadRadar.Infrastructure.Sources;
 
 /// <summary>
-/// XXE-safe RSS 2.0 &amp; Atom watchlist source respecting <c>robots.txt</c> and SSRF IP pinning.
+/// XXE-safe RSS 2.0 &amp; Atom watchlist source respecting <c>robots.txt</c>, relative URL resolution, and strict publication date checks.
 /// </summary>
 public sealed class RssWatchlistSignalSource : ISignalSource
 {
@@ -71,7 +71,7 @@ public sealed class RssWatchlistSignalSource : ISignalSource
                     continue;
                 }
 
-                var items = ParseFeedXml(response.Body, feedUri, SignalSourceKind.RssWatchlist, request.SinceUtc, request.Limit);
+                var items = ParseFeedXml(response.Body, response.FinalUri, SignalSourceKind.RssWatchlist, request.SinceUtc, request.Limit);
                 signals.AddRange(items);
             }
             catch (OperationCanceledException)
@@ -134,17 +134,17 @@ public sealed class RssWatchlistSignalSource : ISignalSource
         if (root.Name.LocalName.Equals("rss", StringComparison.OrdinalIgnoreCase))
         {
             var channel = root.Elements().FirstOrDefault(e => e.Name.LocalName.Equals("channel", StringComparison.OrdinalIgnoreCase));
-            var channelTitle = forcedCompanyName ?? channel?.Elements().FirstOrDefault(e => e.Name.LocalName.Equals("title", StringComparison.OrdinalIgnoreCase))?.Value?.Trim();
+            var channelTitle = FirstNonBlank(forcedCompanyName, channel is not null ? GetChildValue(channel, "title") : null);
 
             foreach (var item in channel?.Elements().Where(e => e.Name.LocalName.Equals("item", StringComparison.OrdinalIgnoreCase)) ?? [])
             {
                 var title = GetChildValue(item, "title");
-                var link = GetChildValue(item, "link") ?? feedUri.AbsoluteUri;
-                var description = GetChildValue(item, "description") ?? GetChildValue(item, "encoded") ?? string.Empty;
-                var pubDateRaw = GetChildValue(item, "pubDate") ?? GetChildValue(item, "date");
-                var observedAt = ParseDateOrUtcNow(pubDateRaw);
+                var rawLink = GetChildValue(item, "link");
+                var link = ResolveLink(feedUri, rawLink);
+                var description = FirstNonBlank(GetChildValue(item, "description"), GetChildValue(item, "encoded")) ?? string.Empty;
+                var pubDateRaw = FirstNonBlank(GetChildValue(item, "pubDate"), GetChildValue(item, "date"));
 
-                if (observedAt < sinceUtc || string.IsNullOrWhiteSpace(title))
+                if (!TryParseDate(pubDateRaw, out var observedAt) || observedAt < sinceUtc || string.IsNullOrWhiteSpace(title))
                 {
                     continue;
                 }
@@ -179,19 +179,16 @@ public sealed class RssWatchlistSignalSource : ISignalSource
         }
         else if (root.Name.LocalName.Equals("feed", StringComparison.OrdinalIgnoreCase))
         {
-            var feedTitle = forcedCompanyName ?? GetChildValue(root, "title");
+            var feedTitle = FirstNonBlank(forcedCompanyName, GetChildValue(root, "title"));
             foreach (var entry in root.Elements().Where(e => e.Name.LocalName.Equals("entry", StringComparison.OrdinalIgnoreCase)))
             {
                 var title = GetChildValue(entry, "title");
-                var link = entry.Elements()
-                    .FirstOrDefault(e => e.Name.LocalName.Equals("link", StringComparison.OrdinalIgnoreCase))
-                    ?.Attribute("href")?.Value
-                    ?? feedUri.AbsoluteUri;
-                var summary = GetChildValue(entry, "summary") ?? GetChildValue(entry, "content") ?? string.Empty;
-                var updatedRaw = GetChildValue(entry, "updated") ?? GetChildValue(entry, "published");
-                var observedAt = ParseDateOrUtcNow(updatedRaw);
+                var rawLink = ResolveAtomLink(entry);
+                var link = ResolveLink(feedUri, rawLink);
+                var summary = FirstNonBlank(GetChildValue(entry, "summary"), GetChildValue(entry, "content")) ?? string.Empty;
+                var updatedRaw = FirstNonBlank(GetChildValue(entry, "updated"), GetChildValue(entry, "published"));
 
-                if (observedAt < sinceUtc || string.IsNullOrWhiteSpace(title))
+                if (!TryParseDate(updatedRaw, out var observedAt) || observedAt < sinceUtc || string.IsNullOrWhiteSpace(title))
                 {
                     continue;
                 }
@@ -228,18 +225,64 @@ public sealed class RssWatchlistSignalSource : ISignalSource
         return results;
     }
 
-    private static string? GetChildValue(XElement parent, string localName) =>
-        parent.Elements().FirstOrDefault(e => e.Name.LocalName.Equals(localName, StringComparison.OrdinalIgnoreCase))?.Value;
-
-    private static DateTimeOffset ParseDateOrUtcNow(string? raw)
+    private static string? ResolveAtomLink(XElement entry)
     {
-        if (!string.IsNullOrWhiteSpace(raw) &&
-            DateTimeOffset.TryParse(raw.Trim(), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var parsed))
+        var links = entry.Elements()
+            .Where(e => e.Name.LocalName.Equals("link", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        var alternate = links.FirstOrDefault(e =>
         {
-            return parsed.ToUniversalTime();
+            var rel = e.Attribute("rel")?.Value;
+            return string.IsNullOrWhiteSpace(rel) || rel.Equals("alternate", StringComparison.OrdinalIgnoreCase);
+        });
+
+        var chosen = alternate ?? links.FirstOrDefault();
+        return chosen?.Attribute("href")?.Value;
+    }
+
+    private static string ResolveLink(Uri feedUri, string? rawLink)
+    {
+        if (string.IsNullOrWhiteSpace(rawLink))
+        {
+            return feedUri.AbsoluteUri;
         }
 
-        return DateTimeOffset.UtcNow;
+        var trimmed = rawLink.Trim();
+        if (Uri.TryCreate(trimmed, UriKind.Absolute, out var abs) &&
+            (abs.Scheme.Equals("https", StringComparison.OrdinalIgnoreCase) || abs.Scheme.Equals("http", StringComparison.OrdinalIgnoreCase)))
+        {
+            return abs.AbsoluteUri;
+        }
+
+        if (Uri.TryCreate(feedUri, trimmed, out var resolved))
+        {
+            return resolved.AbsoluteUri;
+        }
+
+        return feedUri.AbsoluteUri;
+    }
+
+    private static string? GetChildValue(XElement parent, string localName)
+    {
+        var val = parent.Elements().FirstOrDefault(e => e.Name.LocalName.Equals(localName, StringComparison.OrdinalIgnoreCase))?.Value;
+        return string.IsNullOrWhiteSpace(val) ? null : val.Trim();
+    }
+
+    private static string? FirstNonBlank(params string?[] candidates) =>
+        candidates.FirstOrDefault(s => !string.IsNullOrWhiteSpace(s))?.Trim();
+
+    private static bool TryParseDate(string? raw, out DateTimeOffset parsed)
+    {
+        if (!string.IsNullOrWhiteSpace(raw) &&
+            DateTimeOffset.TryParse(raw.Trim(), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var dt))
+        {
+            parsed = dt.ToUniversalTime();
+            return true;
+        }
+
+        parsed = default;
+        return false;
     }
 
     private static string ComputeShortHash(string input)

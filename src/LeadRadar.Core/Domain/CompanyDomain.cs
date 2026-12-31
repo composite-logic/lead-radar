@@ -25,7 +25,8 @@ public sealed record CompanyDomain : IComparable<CompanyDomain>
         "angel.co", "wellfound.com", "crunchbase.com", "glassdoor.com", "indeed.com", "ziprecruiter.com",
         "forms.gle", "typeform.com", "calendly.com", "cal.com", "bit.ly", "t.co", "tinyurl.com", "lnkd.in",
         "npmjs.com", "pypi.org", "nuget.org", "crates.io", "docker.com", "hub.docker.com",
-        "stackoverflow.com", "stackexchange.com", "wikipedia.org", "arxiv.org", "huggingface.co"
+        "stackoverflow.com", "stackexchange.com", "wikipedia.org", "arxiv.org", "huggingface.co",
+        "amazonaws.com", "windows.net", "googleusercontent.com", "atlassian.net"
     };
 
     private static readonly HashSet<string> StrippableSubdomains = new(StringComparer.OrdinalIgnoreCase)
@@ -120,7 +121,7 @@ public sealed record CompanyDomain : IComparable<CompanyDomain>
             return false;
         }
 
-        var labels = host.Split('.', StringSplitOptions.RemoveEmptyEntries);
+        var labels = host.Split('.', StringSplitOptions.None);
         if (labels.Length < 2)
         {
             return false;

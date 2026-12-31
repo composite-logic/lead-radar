@@ -122,7 +122,7 @@ public static class DefaultPlaybook
             new TechTagRule("Python", ["python", "fastapi", "pydantic"]),
             new TechTagRule("TypeScript", ["typescript", "node.js", "nodejs", "next.js"]),
             new TechTagRule(".NET", [".net", "c#", "dotnet", "asp.net"]),
-            new TechTagRule("Go", ["golang", " go "])
+            new TechTagRule("Go", ["golang"])
         ],
         ExcludedDomains:
         [

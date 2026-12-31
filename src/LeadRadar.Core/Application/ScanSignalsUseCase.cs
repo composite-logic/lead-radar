@@ -80,7 +80,7 @@ public sealed class ScanSignalsUseCase
         }
 
         var fetchRequest = new SignalFetchRequest(
-            SinceUtc: startedAt.AddDays(-Math.Max(1, options.SinceDays)),
+            SinceUtc: startedAt.AddDays(-Math.Clamp(options.SinceDays, 1, 3650)),
             Limit: Math.Clamp(options.LimitPerSource, 1, 200),
             WatchlistFeeds: options.WatchlistFeeds ?? []);
 
@@ -92,25 +92,40 @@ public sealed class ScanSignalsUseCase
             SingleWriter = false
         });
 
+        using var pipelineCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var groupedByDomain = new Dictionary<CompanyDomain, List<RawSignal>>();
         var signalsIngested = 0;
 
         var consumerTask = Task.Run(async () =>
         {
-            await foreach (var signal in channel.Reader.ReadAllAsync(cancellationToken))
+            try
             {
-                signalsIngested++;
-                if (!groupedByDomain.TryGetValue(signal.Domain, out var bucket))
+                await foreach (var signal in channel.Reader.ReadAllAsync(pipelineCts.Token))
                 {
-                    bucket = [];
-                    groupedByDomain[signal.Domain] = bucket;
+                    if (signal is null || signal.Domain is null)
+                    {
+                        continue;
+                    }
+
+                    signalsIngested++;
+                    if (!groupedByDomain.TryGetValue(signal.Domain, out var bucket))
+                    {
+                        bucket = [];
+                        groupedByDomain[signal.Domain] = bucket;
+                    }
+
+                    bucket.Add(signal);
                 }
-
-                bucket.Add(signal);
             }
-        }, cancellationToken);
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                channel.Writer.TryComplete(ex);
+                await pipelineCts.CancelAsync();
+                throw;
+            }
+        }, pipelineCts.Token);
 
-        var producerTasks = selectedSources.Select(source => ProduceFromSourceAsync(source, fetchRequest, channel.Writer, warnings, cancellationToken)).ToArray();
+        var producerTasks = selectedSources.Select(source => ProduceFromSourceAsync(source, fetchRequest, channel.Writer, warnings, pipelineCts.Token)).ToArray();
 
         try
         {
@@ -124,6 +139,7 @@ public sealed class ScanSignalsUseCase
         await consumerTask;
 
         var events = new ConcurrentBag<ScanRunEvent>();
+        var touchedDomains = new ConcurrentBag<string>();
         var suppressedSkipped = 0;
         var leadsUpserted = 0;
         var newLeadsCount = 0;
@@ -177,6 +193,7 @@ public sealed class ScanSignalsUseCase
 
                 if (result is not null)
                 {
+                    touchedDomains.Add(domain.Value);
                     Interlocked.Increment(ref leadsUpserted);
                     if (result.DeltaEvent is not null)
                     {
@@ -213,7 +230,7 @@ public sealed class ScanSignalsUseCase
             SourceWarnings: warnings.OrderBy(w => w, StringComparer.Ordinal).ToList(),
             Events: events.OrderByDescending(e => e.NewScore).ToList());
 
-        await _repository.SaveScanRunAsync(run, cancellationToken);
+        await _repository.SaveScanRunAsync(run, touchedDomains.Distinct(StringComparer.OrdinalIgnoreCase).ToList(), cancellationToken);
         return run;
     }
 
@@ -231,10 +248,13 @@ public sealed class ScanSignalsUseCase
             .Select(g => g.OrderByDescending(s => s.ObservedAt).First())
             .ToList();
 
-        // Include previously stored citations as synthetic signals so cross-run triangulation is preserved accurately.
+        // Include previously stored citations with full persisted metadata so cross-run scoring never degrades.
         var allScoringSignals = new List<RawSignal>(dedupSignals);
         if (existing is not null)
         {
+            var existingVerifiedContact = existing.Contacts
+                .FirstOrDefault(c => c.Confidence == ContactConfidence.VerifiedPublic);
+
             var seenKeys = new HashSet<string>(
                 dedupSignals.Select(s => $"{s.SourceKind}:{s.ExternalId}"),
                 StringComparer.OrdinalIgnoreCase);
@@ -251,8 +271,12 @@ public sealed class ScanSignalsUseCase
                         domain,
                         oldCit.SourceUrl,
                         oldCit.Title,
-                        oldCit.Excerpt,
-                        oldCit.ObservedAt));
+                        string.IsNullOrWhiteSpace(oldCit.FullText) ? oldCit.Excerpt : oldCit.FullText,
+                        oldCit.ObservedAt,
+                        Contact: existingVerifiedContact,
+                        OpenAiAwsRoleCount: oldCit.OpenAiAwsRoleCount,
+                        SalaryBandHint: oldCit.SalaryBandHint,
+                        HasVerifiedOrgProfile: oldCit.HasVerifiedOrgProfile));
                 }
             }
         }
@@ -276,12 +300,8 @@ public sealed class ScanSignalsUseCase
             .OrderByDescending(c => c.ObservedAt)
             .ToList();
 
-        var mergedContacts = (existing?.Contacts ?? [])
-            .Concat(dedupSignals.Where(s => s.Contact is not null).Select(s => s.Contact!))
-            .Where(c => string.IsNullOrWhiteSpace(c.Email) || !PublicContact.IsRoleOrAbuseInbox(c.Email))
-            .GroupBy(c => $"{c.Email?.ToLowerInvariant()}|{c.ProfileUrl?.ToLowerInvariant()}", StringComparer.OrdinalIgnoreCase)
-            .Select(g => g.OrderBy(c => c.Confidence).First())
-            .ToList();
+        var mergedContacts = MergeContacts(
+            (existing?.Contacts ?? []).Concat(dedupSignals.Where(s => s.Contact is not null).Select(s => s.Contact!)));
 
         var brief = await _briefSynthesizer.SynthesizeAsync(companyName, domain, offerTrack, score, mergedCitations, cancellationToken);
         var draft = OutreachDraftBuilder.Build(companyName, domain, offerTrack, score, brief, mergedCitations, mergedContacts);
@@ -309,8 +329,44 @@ public sealed class ScanSignalsUseCase
             }
         }
 
-        await _repository.UpsertLeadAsync(savedLead, cancellationToken);
+        await _repository.UpsertScannedLeadAsync(savedLead, cancellationToken);
         return new UpsertOutcome(savedLead, deltaEvent);
+    }
+
+    private static List<PublicContact> MergeContacts(IEnumerable<PublicContact> candidates)
+    {
+        var valid = candidates
+            .Where(c => string.IsNullOrWhiteSpace(c.Email) || !PublicContact.IsRoleOrAbuseInbox(c.Email))
+            .ToList();
+
+        var merged = new List<PublicContact>();
+        var byKey = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var c in valid)
+        {
+            var key = !string.IsNullOrWhiteSpace(c.Email)
+                ? $"email:{c.Email.Trim().ToLowerInvariant()}"
+                : $"profile:{c.ProfileUrl?.Trim().ToLowerInvariant() ?? c.Name?.Trim().ToLowerInvariant() ?? string.Empty}";
+
+            if (byKey.TryGetValue(key, out var idx))
+            {
+                var prev = merged[idx];
+                merged[idx] = prev with
+                {
+                    Name = !string.IsNullOrWhiteSpace(prev.Name) ? prev.Name : c.Name,
+                    Email = !string.IsNullOrWhiteSpace(prev.Email) ? prev.Email : c.Email,
+                    ProfileUrl = !string.IsNullOrWhiteSpace(prev.ProfileUrl) ? prev.ProfileUrl : c.ProfileUrl,
+                    Confidence = c.Confidence < prev.Confidence ? c.Confidence : prev.Confidence
+                };
+            }
+            else
+            {
+                byKey[key] = merged.Count;
+                merged.Add(c);
+            }
+        }
+
+        return merged;
     }
 
     private static async Task ProduceFromSourceAsync(

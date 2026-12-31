@@ -15,7 +15,7 @@ using LeadRadar.Infrastructure.Telemetry;
 namespace LeadRadar.Infrastructure.Sources;
 
 /// <summary>
-/// Sanctioned GitHub REST Search &amp; Organization API signal source with ETag caching, rate-limit resilience, and solo-hobbyist filtering.
+/// Sanctioned GitHub REST Search &amp; Organization API signal source with <c>advanced_search=true</c>, ETag caching, rate-limit resilience, and verified domain attribution.
 /// </summary>
 public sealed class GitHubSignalSource : ISignalSource
 {
@@ -23,9 +23,9 @@ public sealed class GitHubSignalSource : ISignalSource
 
     private static readonly string[] SearchQueries =
     [
-        "\"runaway agent\" OR \"infinite loop\" langgraph OR bedrock is:issue",
-        "\"token spike\" OR \"llm cost\" OR \"spend cap\" aws OR bedrock is:issue",
-        "\"nat gateway\" OR \"dynamodb throttling\" \"aws\" cost is:issue"
+        "(\"runaway agent\" OR \"infinite loop\" OR \"retry storm\") (\"langgraph\" OR \"amazon bedrock\" OR \"aws bedrock\" OR \"llm\") is:issue",
+        "(\"token spike\" OR \"llm cost\" OR \"spend cap\" OR \"ai bill\") (\"aws\" OR \"bedrock\" OR \"openai\" OR \"anthropic\") is:issue",
+        "(\"nat gateway\" OR \"dynamodb throttling\" OR \"aws bill\") (\"aws\" OR \"finops\" OR \"cloud cost\") is:issue"
     ];
 
     private readonly SafePublicHttpClient _httpClient;
@@ -63,11 +63,18 @@ public sealed class GitHubSignalSource : ISignalSource
             warnings.Add("GITHUB_TOKEN is not set; using unauthenticated GitHub Search rate limits (10 req/min).");
         }
 
+        var rateLimited = false;
         foreach (var rawQuery in SearchQueries)
         {
+            if (signals.Count >= request.Limit || rateLimited)
+            {
+                break;
+            }
+
             cancellationToken.ThrowIfCancellationRequested();
             var fullQuery = $"{rawQuery} created:>={sinceDate}";
-            var searchUri = new Uri($"{GitHubApiBase}/search/issues?q={Uri.EscapeDataString(fullQuery)}&sort=created&order=desc&per_page={perQueryLimit}");
+            var searchUri = new Uri(
+                $"{GitHubApiBase}/search/issues?q={Uri.EscapeDataString(fullQuery)}&advanced_search=true&sort=created&order=desc&per_page={perQueryLimit}");
 
             _etagCache.TryGetValue(searchUri.AbsoluteUri, out var etag);
             var response = await _httpClient.GetStringAsync(searchUri, headers, etag, cancellationToken);
@@ -83,6 +90,12 @@ public sealed class GitHubSignalSource : ISignalSource
                 continue;
             }
 
+            if (response.RateLimitRemaining == 0)
+            {
+                warnings.Add("GitHub Search rate-limit remaining reached 0; pausing further queries.");
+                rateLimited = true;
+            }
+
             if (response.StatusCode != HttpStatusCode.OK)
             {
                 warnings.Add($"GitHub Search returned HTTP {(int)response.StatusCode} for query '{rawQuery}'.");
@@ -94,7 +107,17 @@ public sealed class GitHubSignalSource : ISignalSource
                 _etagCache[searchUri.AbsoluteUri] = response.ETag;
             }
 
-            var payload = JsonSerializer.Deserialize(response.Body, LeadRadarJsonContext.Default.GitHubIssueSearchResponseDto);
+            GitHubIssueSearchResponseDto? payload;
+            try
+            {
+                payload = JsonSerializer.Deserialize(response.Body, LeadRadarJsonContext.Default.GitHubIssueSearchResponseDto);
+            }
+            catch (JsonException ex)
+            {
+                warnings.Add($"GitHub Search JSON parse failed: {ex.Message}");
+                continue;
+            }
+
             if (payload?.Items is null)
             {
                 continue;
@@ -102,6 +125,11 @@ public sealed class GitHubSignalSource : ISignalSource
 
             foreach (var item in payload.Items)
             {
+                if (signals.Count >= request.Limit)
+                {
+                    break;
+                }
+
                 if (!seenIssueIds.Add(item.Id) || string.IsNullOrWhiteSpace(item.HtmlUrl) || string.IsNullOrWhiteSpace(item.Title))
                 {
                     continue;
@@ -113,7 +141,6 @@ public sealed class GitHubSignalSource : ISignalSource
                     continue;
                 }
 
-                // Only qualify issues belonging to a real GitHub Organization (filters out solo hobby repos).
                 var org = await GetOrgCachedAsync(owner, headers, cancellationToken);
                 if (org is null)
                 {
@@ -140,11 +167,6 @@ public sealed class GitHubSignalSource : ISignalSource
                     Contact: contact,
                     GitHubOrgLogin: owner,
                     HasVerifiedOrgProfile: true));
-
-                if (signals.Count >= request.Limit)
-                {
-                    break;
-                }
             }
         }
 
@@ -164,12 +186,28 @@ public sealed class GitHubSignalSource : ISignalSource
 
         var uri = new Uri($"{GitHubApiBase}/orgs/{Uri.EscapeDataString(owner)}");
         var response = await _httpClient.GetStringAsync(uri, headers, cancellationToken: cancellationToken);
-        var org = response.StatusCode == HttpStatusCode.OK
-            ? JsonSerializer.Deserialize(response.Body, LeadRadarJsonContext.Default.GitHubOrgDto)
-            : null;
+        if (response.StatusCode == HttpStatusCode.NotFound)
+        {
+            // Only cache definitive 404s; never poison cache on transient 403/429/5xx.
+            _orgCache[owner] = null;
+            return null;
+        }
 
-        _orgCache[owner] = org;
-        return org;
+        if (response.StatusCode != HttpStatusCode.OK)
+        {
+            return null;
+        }
+
+        try
+        {
+            var org = JsonSerializer.Deserialize(response.Body, LeadRadarJsonContext.Default.GitHubOrgDto);
+            _orgCache[owner] = org;
+            return org;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     private async Task<GitHubUserDto?> GetUserCachedAsync(
@@ -184,12 +222,27 @@ public sealed class GitHubSignalSource : ISignalSource
 
         var uri = new Uri($"{GitHubApiBase}/users/{Uri.EscapeDataString(login)}");
         var response = await _httpClient.GetStringAsync(uri, headers, cancellationToken: cancellationToken);
-        var user = response.StatusCode == HttpStatusCode.OK
-            ? JsonSerializer.Deserialize(response.Body, LeadRadarJsonContext.Default.GitHubUserDto)
-            : null;
+        if (response.StatusCode == HttpStatusCode.NotFound)
+        {
+            _userCache[login] = null;
+            return null;
+        }
 
-        _userCache[login] = user;
-        return user;
+        if (response.StatusCode != HttpStatusCode.OK)
+        {
+            return null;
+        }
+
+        try
+        {
+            var user = JsonSerializer.Deserialize(response.Body, LeadRadarJsonContext.Default.GitHubUserDto);
+            _userCache[login] = user;
+            return user;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     private async Task<PublicContact?> TryResolveContactAsync(
@@ -199,38 +252,31 @@ public sealed class GitHubSignalSource : ISignalSource
         IReadOnlyDictionary<string, string> headers,
         CancellationToken cancellationToken)
     {
+        // Only attribute an issue author as a company contact if their public corporate email matches the org domain.
         if (!string.IsNullOrWhiteSpace(authorLogin))
         {
             var user = await GetUserCachedAsync(authorLogin, headers, cancellationToken);
-            if (user is not null)
+            if (user is not null &&
+                !string.IsNullOrWhiteSpace(user.Email) &&
+                !PublicContact.IsRoleOrAbuseInbox(user.Email) &&
+                CompanyDomain.TryParse(user.Email, out var userEmailDomain) &&
+                userEmailDomain is not null &&
+                userEmailDomain.Value.Equals(domain.Value, StringComparison.OrdinalIgnoreCase))
             {
-                if (!string.IsNullOrWhiteSpace(user.Email) &&
-                    !PublicContact.IsRoleOrAbuseInbox(user.Email) &&
-                    CompanyDomain.TryParse(user.Email, out var userEmailDomain) &&
-                    userEmailDomain is not null &&
-                    userEmailDomain.Value.Equals(domain.Value, StringComparison.OrdinalIgnoreCase))
-                {
-                    return new PublicContact(
-                        Name: user.Name,
-                        Email: user.Email.Trim().ToLowerInvariant(),
-                        ProfileUrl: user.HtmlUrl,
-                        Source: ContactSource.GitHubAuthorProfile,
-                        Confidence: ContactConfidence.VerifiedPublic);
-                }
-
-                if (!string.IsNullOrWhiteSpace(user.HtmlUrl))
-                {
-                    return new PublicContact(
-                        Name: user.Name ?? user.Login,
-                        Email: null,
-                        ProfileUrl: user.HtmlUrl,
-                        Source: ContactSource.GitHubAuthorProfile,
-                        Confidence: ContactConfidence.AuthorProfile);
-                }
+                return new PublicContact(
+                    Name: user.Name,
+                    Email: user.Email.Trim().ToLowerInvariant(),
+                    ProfileUrl: user.HtmlUrl,
+                    Source: ContactSource.GitHubAuthorProfile,
+                    Confidence: ContactConfidence.VerifiedPublic);
             }
         }
 
-        if (!string.IsNullOrWhiteSpace(org.Email) && !PublicContact.IsRoleOrAbuseInbox(org.Email))
+        if (!string.IsNullOrWhiteSpace(org.Email) &&
+            !PublicContact.IsRoleOrAbuseInbox(org.Email) &&
+            CompanyDomain.TryParse(org.Email, out var orgEmailDomain) &&
+            orgEmailDomain is not null &&
+            orgEmailDomain.Value.Equals(domain.Value, StringComparison.OrdinalIgnoreCase))
         {
             return new PublicContact(
                 Name: org.Name,
@@ -266,7 +312,6 @@ public sealed class GitHubSignalSource : ISignalSource
             return null;
         }
 
-        // Format: https://api.github.com/repos/{owner}/{repo}
         var segments = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
         return segments.Length >= 3 && segments[0].Equals("repos", StringComparison.OrdinalIgnoreCase)
             ? segments[1]

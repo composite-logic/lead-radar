@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
 using LeadRadar.Core.Ports;
@@ -9,12 +8,15 @@ using LeadRadar.Core.Ports;
 namespace LeadRadar.Infrastructure.Http;
 
 /// <summary>
-/// RFC 9309-inspired per-host cached <c>robots.txt</c> policy checker honoring longest-match <c>Allow</c>/<c>Disallow</c> rules and wildcards.
+/// RFC 9309-inspired per-host cached <c>robots.txt</c> checker using iterative O(P*T) wildcard matching (immune to ReDoS and StackOverflow).
 /// </summary>
 public sealed class RobotsTxtChecker : IRobotsPolicyChecker
 {
     private const string BotToken = "compositelogic-leadradar";
-    private static readonly TimeSpan CacheTtl = TimeSpan.FromHours(1);
+    private const int MaxRulesPerHost = 256;
+    private const int MaxPatternLength = 512;
+    private static readonly TimeSpan SuccessCacheTtl = TimeSpan.FromHours(1);
+    private static readonly TimeSpan ErrorCacheTtl = TimeSpan.FromMinutes(5);
 
     private readonly SafePublicHttpClient _httpClient;
     private readonly TimeProvider _timeProvider;
@@ -40,15 +42,15 @@ public sealed class RobotsTxtChecker : IRobotsPolicyChecker
 
         if (!_cache.TryGetValue(authorityKey, out var cached) || cached.ExpiresAt <= now)
         {
-            var policy = await FetchPolicyAsync(targetUri, cancellationToken);
-            cached = new CachedPolicy(policy, now + CacheTtl);
+            var (policy, ttl) = await FetchPolicyAsync(targetUri, cancellationToken);
+            cached = new CachedPolicy(policy, now + ttl);
             _cache[authorityKey] = cached;
         }
 
         return cached.Policy.IsPathAllowed(targetUri.PathAndQuery);
     }
 
-    private async Task<RobotsPolicy> FetchPolicyAsync(Uri targetUri, CancellationToken cancellationToken)
+    private async Task<(RobotsPolicy Policy, TimeSpan Ttl)> FetchPolicyAsync(Uri targetUri, CancellationToken cancellationToken)
     {
         var robotsUri = new Uri($"{targetUri.Scheme}://{targetUri.Authority}/robots.txt");
         try
@@ -56,17 +58,15 @@ public sealed class RobotsTxtChecker : IRobotsPolicyChecker
             var response = await _httpClient.GetStringAsync(robotsUri, cancellationToken: cancellationToken);
             if ((int)response.StatusCode is >= 400 and < 500)
             {
-                // Per RFC 9309, 4xx (including 404) means no robots restrictions apply.
-                return RobotsPolicy.AllowAll;
+                return (RobotsPolicy.AllowAll, SuccessCacheTtl);
             }
 
             if ((int)response.StatusCode >= 500)
             {
-                // Per RFC 9309, 5xx should be treated as temporarily disallowing crawls.
-                return RobotsPolicy.DisallowAll;
+                return (RobotsPolicy.DisallowAll, ErrorCacheTtl);
             }
 
-            return RobotsPolicy.Parse(response.Body, BotToken);
+            return (RobotsPolicy.Parse(response.Body, BotToken), SuccessCacheTtl);
         }
         catch (OperationCanceledException)
         {
@@ -78,8 +78,7 @@ public sealed class RobotsTxtChecker : IRobotsPolicyChecker
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            // Network failure fetching robots.txt fails safe (disallow crawl on that host).
-            return RobotsPolicy.DisallowAll;
+            return (RobotsPolicy.DisallowAll, ErrorCacheTtl);
         }
     }
 
@@ -137,6 +136,7 @@ public sealed class RobotsTxtChecker : IRobotsPolicyChecker
             var specificRules = new List<RobotsRule>();
             var wildcardRules = new List<RobotsRule>();
 
+            var matchedSpecificGroup = false;
             var inSpecificGroup = false;
             var inWildcardGroup = false;
             var sawRuleInGroup = false;
@@ -161,6 +161,11 @@ public sealed class RobotsTxtChecker : IRobotsPolicyChecker
 
                 if (directive.Equals("User-agent", StringComparison.OrdinalIgnoreCase))
                 {
+                    if (string.IsNullOrEmpty(value))
+                    {
+                        continue;
+                    }
+
                     if (sawRuleInGroup)
                     {
                         inSpecificGroup = false;
@@ -175,78 +180,90 @@ public sealed class RobotsTxtChecker : IRobotsPolicyChecker
                     else if (botToken.StartsWith(value, StringComparison.OrdinalIgnoreCase))
                     {
                         inSpecificGroup = true;
+                        matchedSpecificGroup = true;
                     }
                 }
                 else if (directive.Equals("Disallow", StringComparison.OrdinalIgnoreCase) ||
                          directive.Equals("Allow", StringComparison.OrdinalIgnoreCase))
                 {
                     sawRuleInGroup = true;
-                    if (string.IsNullOrEmpty(value))
+                    if (string.IsNullOrEmpty(value) || value.Length > MaxPatternLength)
                     {
                         continue;
                     }
 
                     var isAllow = directive.Equals("Allow", StringComparison.OrdinalIgnoreCase);
-                    if (inSpecificGroup)
+                    if (inSpecificGroup && specificRules.Count < MaxRulesPerHost)
                     {
                         specificRules.Add(new RobotsRule(value, isAllow));
                     }
-                    else if (inWildcardGroup)
+                    else if (inWildcardGroup && wildcardRules.Count < MaxRulesPerHost)
                     {
                         wildcardRules.Add(new RobotsRule(value, isAllow));
                     }
                 }
             }
 
-            var activeRules = specificRules.Count > 0 ? specificRules : wildcardRules;
+            // Per RFC 9309, if a specific bot group matched (even with empty Disallow = allow all), do NOT fall back to '*'.
+            var activeRules = matchedSpecificGroup ? specificRules : wildcardRules;
             return new RobotsPolicy(activeRules, allowByDefault: true);
         }
 
+        /// <summary>
+        /// Iterative two-pointer wildcard matcher (O(P*T) worst-case, zero recursion, zero exponential backtracking).
+        /// </summary>
         private static bool Matches(string pattern, string path)
         {
             var anchorEnd = pattern.EndsWith('$');
-            var effective = anchorEnd ? pattern[..^1] : pattern;
+            var pLen = anchorEnd ? pattern.Length - 1 : pattern.Length;
+            var tLen = path.Length;
 
-            return WildcardMatch(effective, 0, path, 0, anchorEnd);
-        }
+            int pi = 0, ti = 0;
+            int starPi = -1, starTi = -1;
 
-        private static bool WildcardMatch(string pattern, int pi, string text, int ti, bool anchorEnd)
-        {
-            while (pi < pattern.Length)
+            while (ti < tLen)
             {
-                if (pattern[pi] == '*')
+                if (pi < pLen && pattern[pi] == '*')
                 {
-                    while (pi < pattern.Length && pattern[pi] == '*')
+                    while (pi < pLen && pattern[pi] == '*')
                     {
                         pi++;
                     }
 
-                    if (pi == pattern.Length)
+                    starPi = pi;
+                    starTi = ti;
+                    if (pi == pLen)
                     {
                         return true;
                     }
-
-                    for (var k = ti; k <= text.Length; k++)
-                    {
-                        if (WildcardMatch(pattern, pi, text, k, anchorEnd))
-                        {
-                            return true;
-                        }
-                    }
-
-                    return false;
                 }
-
-                if (ti >= text.Length || pattern[pi] != text[ti])
+                else if (pi < pLen && pattern[pi] == path[ti])
+                {
+                    pi++;
+                    ti++;
+                    if (pi == pLen && !anchorEnd)
+                    {
+                        return true;
+                    }
+                }
+                else if (starPi != -1)
+                {
+                    starTi++;
+                    ti = starTi;
+                    pi = starPi;
+                }
+                else
                 {
                     return false;
                 }
-
-                pi++;
-                ti++;
             }
 
-            return !anchorEnd || ti == text.Length;
+            while (pi < pLen && pattern[pi] == '*')
+            {
+                pi++;
+            }
+
+            return pi == pLen;
         }
     }
 

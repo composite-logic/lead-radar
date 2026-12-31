@@ -115,14 +115,15 @@ public sealed record Lead(
     }
 
     /// <summary>
-    /// Applies an explicit human triage status change with optional note, follow-up date, and dismissal reason.
+    /// Applies an explicit human triage status change with optional note, follow-up date (or explicit clear), and dismissal reason.
     /// </summary>
     public Lead ApplyTriage(
         LeadStatus newStatus,
         string? note,
         DateTimeOffset? nextFollowUpAt,
         DismissalReason dismissalReason,
-        DateTimeOffset updatedAt)
+        DateTimeOffset updatedAt,
+        bool clearFollowUp = false)
     {
         if (!LeadStatusTransitions.CanTransition(Status, newStatus))
         {
@@ -134,7 +135,9 @@ public sealed record Lead(
             ? (dismissalReason == DismissalReason.None ? DismissalReason.Other : dismissalReason)
             : DismissalReason.None;
 
-        var resolvedFollowUp = newStatus == LeadStatus.Dismissed ? null : (nextFollowUpAt ?? NextFollowUpAt);
+        var resolvedFollowUp = newStatus == LeadStatus.Dismissed || clearFollowUp
+            ? null
+            : (nextFollowUpAt ?? NextFollowUpAt);
         var resolvedNotes = note is not null ? note.Trim() : Notes;
 
         return this with
@@ -142,8 +145,7 @@ public sealed record Lead(
             Status = newStatus,
             DismissalReason = resolvedReason,
             Notes = resolvedNotes,
-            NextFollowUpAt = resolvedFollowUp,
-            LastSeenAt = updatedAt > LastSeenAt ? updatedAt : LastSeenAt
+            NextFollowUpAt = resolvedFollowUp
         };
     }
 }

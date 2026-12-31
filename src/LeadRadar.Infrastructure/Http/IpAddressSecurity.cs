@@ -5,7 +5,7 @@ using System.Net.Sockets;
 namespace LeadRadar.Infrastructure.Http;
 
 /// <summary>
-/// Validates resolved IP addresses to prevent Server-Side Request Forgery (SSRF) against loopback, RFC1918, IMDS, and IPv6 local networks.
+/// Validates resolved IP addresses to prevent Server-Side Request Forgery (SSRF) against loopback, RFC1918, IMDS, NAT64, 6to4, and IPv6 local networks.
 /// </summary>
 public static class IpAddressSecurity
 {
@@ -33,26 +33,13 @@ public static class IpAddressSecurity
             var b1 = bytes[1];
             var b2 = bytes[2];
 
-            // 0.0.0.0/8 (this network)
-            if (b0 == 0)
-            {
-                return false;
-            }
-
-            // 10.0.0.0/8 (RFC1918)
-            if (b0 == 10)
+            if (b0 == 0 || b0 == 10 || b0 == 127 || b0 >= 224)
             {
                 return false;
             }
 
             // 100.64.0.0/10 (Carrier-Grade NAT RFC6598)
             if (b0 == 100 && (b1 & 0xC0) == 64)
-            {
-                return false;
-            }
-
-            // 127.0.0.0/8 (loopback)
-            if (b0 == 127)
             {
                 return false;
             }
@@ -69,8 +56,8 @@ public static class IpAddressSecurity
                 return false;
             }
 
-            // 192.0.0.0/24, 192.0.2.0/24 (TEST-NET-1), 192.168.0.0/16 (RFC1918)
-            if (b0 == 192 && ((b1 == 0 && (b2 == 0 || b2 == 2)) || b1 == 168))
+            // 192.0.0.0/24, 192.0.2.0/24 (TEST-NET-1), 192.88.99.0/24 (6to4 Relay Anycast), 192.168.0.0/16 (RFC1918)
+            if (b0 == 192 && ((b1 == 0 && (b2 == 0 || b2 == 2)) || (b1 == 88 && b2 == 99) || b1 == 168))
             {
                 return false;
             }
@@ -87,61 +74,61 @@ public static class IpAddressSecurity
                 return false;
             }
 
-            // 224.0.0.0/4 (multicast) and 240.0.0.0/4 (reserved/broadcast)
-            if (b0 >= 224)
-            {
-                return false;
-            }
-
             return true;
         }
 
         if (address.AddressFamily == AddressFamily.InterNetworkV6)
         {
-            if (IPAddress.IPv6Loopback.Equals(address) ||
-                IPAddress.IPv6None.Equals(address) ||
-                IPAddress.IPv6Any.Equals(address) ||
-                address.IsIPv6LinkLocal ||
-                address.IsIPv6SiteLocal ||
-                address.IsIPv6Multicast ||
-                address.IsIPv6Teredo)
-            {
-                return false;
-            }
-
             Span<byte> bytes = stackalloc byte[16];
             if (!address.TryWriteBytes(bytes, out _))
             {
                 return false;
             }
 
-            // fc00::/7 (Unique Local Addresses)
-            if ((bytes[0] & 0xFE) == 0xFC)
+            // Strict Global Unicast allowlist: 2000::/3 only!
+            // Automatically rejects ::/96, ::1, ::ffff:0:0:0/96, 64:ff9b::/96 (NAT64), 64:ff9b:1::/48,
+            // 100::/64, fc00::/7 (ULA), fe80::/10 (link-local), ff00::/8 (multicast).
+            if ((bytes[0] & 0xE0) != 0x20)
             {
                 return false;
             }
 
-            // fe80::/10 (Link-Local)
-            if (bytes[0] == 0xFE && (bytes[1] & 0xC0) == 0x80)
+            // Reject reserved / tunneling / documentation prefixes inside 2000::/3:
+            if (bytes[0] == 0x20 && bytes[1] == 0x01)
+            {
+                // 2001:0000::/32 (Teredo)
+                if (bytes[2] == 0x00 && bytes[3] == 0x00)
+                {
+                    return false;
+                }
+
+                // 2001:0002::/48 (Benchmarking)
+                if (bytes[2] == 0x00 && bytes[3] == 0x02 && bytes[4] == 0x00 && bytes[5] == 0x00)
+                {
+                    return false;
+                }
+
+                // 2001:0010::/28 (ORCHID) and 2001:0020::/28 (ORCHIDv2)
+                if (bytes[2] == 0x00 && ((bytes[3] & 0xF0) == 0x10 || (bytes[3] & 0xF0) == 0x20))
+                {
+                    return false;
+                }
+
+                // 2001:0db8::/32 (Documentation)
+                if (bytes[2] == 0x0D && bytes[3] == 0xB8)
+                {
+                    return false;
+                }
+            }
+
+            // 2002::/16 (6to4 — can embed private IPv4 such as 2002:a9fe:a9fe::)
+            if (bytes[0] == 0x20 && bytes[1] == 0x02)
             {
                 return false;
             }
 
-            // ff00::/8 (Multicast)
-            if (bytes[0] == 0xFF)
-            {
-                return false;
-            }
-
-            // 2001:db8::/32 (Documentation)
-            if (bytes[0] == 0x20 && bytes[1] == 0x01 && bytes[2] == 0x0D && bytes[3] == 0xB8)
-            {
-                return false;
-            }
-
-            // 100::/64 (Discard-Only RFC6666)
-            if (bytes[0] == 0x01 && bytes[1] == 0x00 && bytes[2] == 0x00 && bytes[3] == 0x00 &&
-                bytes[4] == 0x00 && bytes[5] == 0x00 && bytes[6] == 0x00 && bytes[7] == 0x00)
+            // 3fff::/20 (Documentation RFC 9637)
+            if (bytes[0] == 0x3F && bytes[1] == 0xFF && (bytes[2] & 0xF0) == 0x00)
             {
                 return false;
             }

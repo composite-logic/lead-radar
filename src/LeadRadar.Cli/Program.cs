@@ -15,12 +15,22 @@ public static class Program
     {
         ArgumentNullException.ThrowIfNull(args);
 
-        var (_, _, options) = CliCommandRouter.ParseArgs(args);
-        var dbPath = options.TryGetValue("db", out var customDb) && !string.IsNullOrWhiteSpace(customDb)
-            ? customDb
-            : Path.Combine(".lead-radar", "leads.db");
+        string dbPath;
+        string? playbookPath;
+        try
+        {
+            var (_, _, options) = CliCommandRouter.ParseArgs(args);
+            dbPath = options.TryGetValue("db", out var customDb) && !string.IsNullOrWhiteSpace(customDb)
+                ? customDb
+                : Path.Combine(".lead-radar", "leads.db");
+            options.TryGetValue("playbook", out playbookPath);
+        }
+        catch (ArgumentException ex)
+        {
+            await Console.Error.WriteLineAsync($"Error: {ex.Message}");
+            return 1;
+        }
 
-        options.TryGetValue("playbook", out var playbookPath);
         var githubToken = Environment.GetEnvironmentVariable("GITHUB_TOKEN");
 
         using var cts = new CancellationTokenSource();

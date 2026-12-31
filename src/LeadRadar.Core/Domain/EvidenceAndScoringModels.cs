@@ -14,7 +14,11 @@ public sealed record EvidenceCitation(
     string Excerpt,
     DateTimeOffset ObservedAt,
     IReadOnlyList<string> MatchedKeywords,
-    IReadOnlyList<string> TechStackTags);
+    IReadOnlyList<string> TechStackTags,
+    string? FullText = null,
+    bool HasVerifiedOrgProfile = false,
+    int? OpenAiAwsRoleCount = null,
+    string? SalaryBandHint = null);
 
 /// <summary>
 /// Transparent, deterministic score breakdown for an evaluated company lead.

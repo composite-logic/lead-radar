@@ -33,9 +33,13 @@ public sealed class IcpExclusionPolicy
         ArgumentNullException.ThrowIfNull(domain);
         ArgumentNullException.ThrowIfNull(signals);
 
-        if (_excludedDomains.Contains(domain.Value))
+        foreach (var excluded in _excludedDomains)
         {
-            return (true, $"Excluded enterprise/hyperscaler domain: {domain.Value}");
+            if (domain.Value.Equals(excluded, StringComparison.OrdinalIgnoreCase) ||
+                domain.Value.EndsWith($".{excluded}", StringComparison.OrdinalIgnoreCase))
+            {
+                return (true, $"Excluded enterprise/hyperscaler domain: {domain.Value}");
+            }
         }
 
         foreach (var suffix in _excludedSuffixes)

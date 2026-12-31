@@ -66,7 +66,8 @@ public sealed record HnHitDto(
     string? Url,
     [property: JsonPropertyName("comment_text")] string? CommentText,
     [property: JsonPropertyName("story_text")] string? StoryText,
-    [property: JsonPropertyName("created_at")] DateTimeOffset? CreatedAt);
+    [property: JsonPropertyName("created_at")] DateTimeOffset? CreatedAt,
+    [property: JsonPropertyName("parent_id")] long? ParentId = null);
 
 /// <summary>GitHub Search Issues response DTO.</summary>
 public sealed record GitHubIssueSearchResponseDto(List<GitHubIssueItemDto>? Items);

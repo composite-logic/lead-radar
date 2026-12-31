@@ -31,8 +31,7 @@ public static class OutreachDraftBuilder
 
         var bestContact = contacts
             .OrderBy(c => c.Confidence)
-            .FirstOrDefault(c => !string.IsNullOrWhiteSpace(c.Email) && !PublicContact.IsRoleOrAbuseInbox(c.Email))
-            ?? (contacts.Count > 0 ? contacts[0] : null);
+            .FirstOrDefault(c => !string.IsNullOrWhiteSpace(c.Email) && !PublicContact.IsRoleOrAbuseInbox(c.Email));
 
         var firstName = bestContact?.GetFirstName();
         var greeting = firstName is not null ? $"Hi {firstName}," : $"Hi {companyName} engineering team,";
@@ -48,7 +47,7 @@ public static class OutreachDraftBuilder
                 SignalSourceKind.GitHubIssue =>
                     $"Saw your GitHub thread on \"{TrimTitle(topCitation.Title)}\" ({topCitation.SourceUrl}).",
                 SignalSourceKind.AtsJobBoard or SignalSourceKind.HackerNewsHiring =>
-                    $"Noticed {companyName} is actively hiring around {stackPhrase} (\"{TrimTitle(topCitation.Title)}\").",
+                    $"Noticed {companyName} is actively hiring around {stackPhrase} (\"{CleanHiringHookTitle(topCitation.Title)}\").",
                 SignalSourceKind.StatuspageIncident =>
                     $"Noticed the recent status update on \"{TrimTitle(topCitation.Title)}\" while following {stackPhrase} teams.",
                 _ =>
@@ -96,6 +95,24 @@ public static class OutreachDraftBuilder
             Body: body,
             OfferTrack: offerTrack,
             CitedUrls: citedUrls);
+    }
+
+    private static string CleanHiringHookTitle(string title)
+    {
+        var clean = title.Trim();
+        // Strip internal ATS wrapper like "Greenhouse ATS: 2 open AWS/AI engineering role(s) (Staff AI Engineer)"
+        var marker = "role(s) (";
+        var idx = clean.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+        if (idx >= 0 && clean.EndsWith(')'))
+        {
+            var inner = clean[(idx + marker.Length)..^1].Trim();
+            if (!string.IsNullOrWhiteSpace(inner))
+            {
+                return TrimTitle(inner);
+            }
+        }
+
+        return TrimTitle(clean);
     }
 
     private static string TrimTitle(string title)

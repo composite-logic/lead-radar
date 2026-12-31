@@ -32,6 +32,7 @@ public sealed class HtmlDigestRenderer : IDigestRenderer
             <html lang="en">
             <head>
             <meta charset="utf-8">
+            <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline';">
             <meta name="viewport" content="width=device-width, initial-scale=1">
             <title>Composite Logic — Lead Radar Digest</title>
             <style>
@@ -237,10 +238,18 @@ public sealed class HtmlDigestRenderer : IDigestRenderer
                 p.classList.add('active'); activeFilter=p.dataset.filter; apply();
               }));
               search.addEventListener('input',apply);
-              document.querySelectorAll('.copy-btn').forEach(b=>b.addEventListener('click',async()=>{
-                try{ await navigator.clipboard.writeText(b.dataset.copy||''); const t=b.textContent; b.textContent='Copied!'; setTimeout(()=>b.textContent=t,1200); }
-                catch{ window.prompt('Copy text:', b.dataset.copy||''); }
-              }));
+              document.querySelectorAll('.copy-btn').forEach(b=>{
+                b.dataset.label=b.textContent;
+                let timer=null;
+                b.addEventListener('click',async()=>{
+                  try{
+                    await navigator.clipboard.writeText(b.dataset.copy||'');
+                    b.textContent='Copied!';
+                    if(timer) clearTimeout(timer);
+                    timer=setTimeout(()=>{ b.textContent=b.dataset.label; timer=null; },1200);
+                  } catch { window.prompt('Copy text:', b.dataset.copy||''); }
+                });
+              });
             })();
             </script>
             </body></html>

@@ -227,6 +227,7 @@ public sealed class IcpScoringEngine
         }
 
         var excerpt = BuildExcerpt(signal.BodyText, 240);
+        var preservedFullText = BuildExcerpt(signal.BodyText, 4000);
         return new EvidenceCitation(
             SignalExternalId: signal.ExternalId,
             SourceKind: signal.SourceKind,
@@ -235,7 +236,11 @@ public sealed class IcpScoringEngine
             Excerpt: excerpt,
             ObservedAt: signal.ObservedAt,
             MatchedKeywords: keywords.Take(8).ToList(),
-            TechStackTags: tags.OrderBy(t => t, StringComparer.OrdinalIgnoreCase).ToList());
+            TechStackTags: tags.OrderBy(t => t, StringComparer.OrdinalIgnoreCase).ToList(),
+            FullText: preservedFullText,
+            HasVerifiedOrgProfile: signal.HasVerifiedOrgProfile,
+            OpenAiAwsRoleCount: signal.OpenAiAwsRoleCount,
+            SalaryBandHint: signal.SalaryBandHint);
     }
 
     /// <summary>
@@ -251,11 +256,14 @@ public sealed class IcpScoringEngine
         var needle = term.Trim();
         var startsWord = char.IsAsciiLetterOrDigit(needle[0]);
         var endsWord = char.IsAsciiLetterOrDigit(needle[^1]);
+        var startsDot = needle[0] == '.';
         var index = 0;
 
         while ((index = text.IndexOf(needle, index, StringComparison.OrdinalIgnoreCase)) >= 0)
         {
-            var leftOk = !startsWord || index == 0 || !char.IsAsciiLetterOrDigit(text[index - 1]);
+            var leftOk = startsDot
+                ? index == 0 || (!char.IsAsciiLetterOrDigit(text[index - 1]) && text[index - 1] != '-' && text[index - 1] != '/')
+                : !startsWord || index == 0 || !char.IsAsciiLetterOrDigit(text[index - 1]);
             var afterIndex = index + needle.Length;
             var rightOk = !endsWord || afterIndex >= text.Length || !char.IsAsciiLetterOrDigit(text[afterIndex]);
 

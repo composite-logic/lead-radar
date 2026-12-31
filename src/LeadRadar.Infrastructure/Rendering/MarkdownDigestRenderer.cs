@@ -33,36 +33,42 @@ public sealed class MarkdownDigestRenderer : IDigestRenderer
         foreach (var lead in leads)
         {
             var deltaTag = lead.IsNewSinceLastRun ? " [NEW]" : (lead.LastScoreDelta >= 10 ? $" [+{lead.LastScoreDelta}]" : string.Empty);
-            sb.AppendLine(CultureInfo.InvariantCulture, $"## {lead.CompanyName} (`{lead.Domain.Value}`) — {lead.Score.Total}/100{deltaTag}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"## {SanitizeInline(lead.CompanyName)} (`{lead.Domain.Value}`) — {lead.Score.Total}/100{deltaTag}");
             sb.AppendLine(CultureInfo.InvariantCulture, $"- **Offer Track:** {OfferTrackMetadata.GetDisplayName(lead.OfferTrack)}");
             sb.AppendLine(CultureInfo.InvariantCulture, $"- **Status:** {lead.Status}");
             if (!string.IsNullOrWhiteSpace(lead.Draft.RecipientEmail))
             {
-                sb.AppendLine(CultureInfo.InvariantCulture, $"- **Public Contact:** {lead.Draft.RecipientName ?? "Contact"} <{lead.Draft.RecipientEmail}>");
+                sb.AppendLine(CultureInfo.InvariantCulture, $"- **Public Contact:** {SanitizeInline(lead.Draft.RecipientName ?? "Contact")} <{SanitizeInline(lead.Draft.RecipientEmail)}>");
             }
 
             if (lead.TechStackTags.Count > 0)
             {
-                sb.AppendLine(CultureInfo.InvariantCulture, $"- **Tech Stack:** {string.Join(", ", lead.TechStackTags)}");
+                sb.AppendLine(CultureInfo.InvariantCulture, $"- **Tech Stack:** {SanitizeInline(string.Join(", ", lead.TechStackTags))}");
             }
 
             sb.AppendLine();
             sb.AppendLine("### Hypothesis of Pain");
             foreach (var bullet in lead.Brief.HypothesisBullets)
             {
-                sb.AppendLine(CultureInfo.InvariantCulture, $"- {bullet}");
+                sb.AppendLine(CultureInfo.InvariantCulture, $"- {SanitizeInline(bullet)}");
             }
 
             sb.AppendLine();
             sb.AppendLine("### Peer Outreach Draft");
-            sb.AppendLine(CultureInfo.InvariantCulture, $"**Subject:** {lead.Draft.Subject}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"**Subject:** {SanitizeInline(lead.Draft.Subject)}");
             sb.AppendLine();
-            sb.AppendLine("```text");
-            sb.AppendLine(lead.Draft.Body);
-            sb.AppendLine("```");
+            sb.AppendLine("~~~~text");
+            sb.AppendLine(SanitizeFenceBody(lead.Draft.Body));
+            sb.AppendLine("~~~~");
             sb.AppendLine();
         }
 
         return sb.ToString();
     }
+
+    private static string SanitizeInline(string value) =>
+        value.Replace("\r", " ", StringComparison.Ordinal).Replace("\n", " ", StringComparison.Ordinal).Trim();
+
+    private static string SanitizeFenceBody(string value) =>
+        value.Replace("~~~~", "~ ~ ~ ~", StringComparison.Ordinal).Replace("```", "` ` `", StringComparison.Ordinal);
 }

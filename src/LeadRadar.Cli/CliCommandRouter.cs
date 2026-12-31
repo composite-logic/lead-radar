@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using LeadRadar.Core.Application;
@@ -11,6 +12,7 @@ using LeadRadar.Core.Playbook;
 using LeadRadar.Core.Ports;
 using LeadRadar.Core.Scoring;
 using LeadRadar.Infrastructure.Playbook;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace LeadRadar.Cli;
@@ -41,15 +43,15 @@ public sealed class CliCommandRouter
     {
         ArgumentNullException.ThrowIfNull(args);
 
-        var (command, positionals, options) = ParseArgs(args);
-        if (string.IsNullOrEmpty(command) || command is "help" or "-h" or "--help" || options.ContainsKey("help"))
-        {
-            PrintUsage();
-            return 0;
-        }
-
         try
         {
+            var (command, positionals, options) = ParseArgs(args);
+            if (string.IsNullOrEmpty(command) || command is "help" or "-h" or "--help" || options.ContainsKey("help"))
+            {
+                PrintUsage();
+                return 0;
+            }
+
             return command.ToLowerInvariant() switch
             {
                 "scan" => await RunScanAsync(options, cancellationToken),
@@ -70,7 +72,7 @@ public sealed class CliCommandRouter
             await _stderr.WriteLineAsync("Operation canceled.");
             return 130;
         }
-        catch (Exception ex) when (ex is ArgumentException or KeyNotFoundException or FileNotFoundException or InvalidOperationException)
+        catch (Exception ex) when (ex is ArgumentException or KeyNotFoundException or IOException or InvalidOperationException or JsonException or SqliteException)
         {
             await _stderr.WriteLineAsync($"Error: {ex.Message}");
             return 1;
@@ -320,9 +322,10 @@ public sealed class CliCommandRouter
             outputs.Add(("html", Path.Combine("out", "leads.html")));
         }
 
+        var renderedByFormat = await useCase.RenderManyAsync(outputs.Select(o => o.Format), query, ct);
         foreach (var (fmt, path) in outputs)
         {
-            var (content, count) = await useCase.RenderAsync(fmt, query, ct);
+            var (content, count) = renderedByFormat[fmt];
             var fullPath = Path.GetFullPath(path);
             var dir = Path.GetDirectoryName(fullPath);
             if (!string.IsNullOrWhiteSpace(dir))
@@ -472,14 +475,17 @@ public sealed class CliCommandRouter
                 {
                     options[key[..eqIndex]] = key[(eqIndex + 1)..];
                 }
-                else if (i + 1 < args.Length && !args[i + 1].StartsWith("--", StringComparison.Ordinal) &&
-                         !IsBooleanFlag(key))
+                else if (IsBooleanFlag(key))
+                {
+                    options[key] = "true";
+                }
+                else if (i + 1 < args.Length && !args[i + 1].StartsWith("--", StringComparison.Ordinal))
                 {
                     options[key] = args[++i];
                 }
                 else
                 {
-                    options[key] = "true";
+                    throw new ArgumentException($"Option '--{key}' requires a value.");
                 }
             }
             else if (string.IsNullOrEmpty(command))

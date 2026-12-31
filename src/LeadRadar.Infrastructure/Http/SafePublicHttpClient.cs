@@ -45,7 +45,7 @@ public sealed record SafeHttpResponse(
     Uri FinalUri);
 
 /// <summary>
-/// SSRF-hardened HTTP client enforcing IP validation inside <see cref="SocketsHttpHandler.ConnectCallback"/>, manual redirect re-validation, and a strict streaming byte cap.
+/// SSRF-hardened HTTP client enforcing IP validation inside <see cref="SocketsHttpHandler.ConnectCallback"/>, full-origin redirect header stripping, end-to-end timeouts, and a strict streaming byte cap.
 /// </summary>
 public sealed class SafePublicHttpClient : IDisposable
 {
@@ -53,9 +53,18 @@ public sealed class SafePublicHttpClient : IDisposable
     public const string DefaultUserAgent = "CompositeLogic-LeadRadar/1.0 (+https://github.com/composite-logic/lead-radar)";
 
     private const int MaxRedirects = 3;
+    private static readonly HashSet<string> OriginScopedHeaders = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Authorization",
+        "Proxy-Authorization",
+        "Cookie",
+        "If-None-Match"
+    };
+
     private readonly HttpClient _httpClient;
     private readonly IDnsResolver _dnsResolver;
     private readonly int _maxResponseBytes;
+    private readonly TimeSpan _requestTimeout;
 
     /// <summary>
     /// Creates a production <see cref="SafePublicHttpClient"/> backed by <see cref="SocketsHttpHandler"/> with <see cref="SocketsHttpHandler.ConnectCallback"/> IP pinning.
@@ -67,10 +76,12 @@ public sealed class SafePublicHttpClient : IDisposable
     {
         _dnsResolver = dnsResolver ?? new SystemDnsResolver();
         _maxResponseBytes = maxResponseBytes;
+        _requestTimeout = timeout ?? TimeSpan.FromSeconds(10);
 
         var handler = new SocketsHttpHandler
         {
             AllowAutoRedirect = false,
+            UseCookies = false,
             PooledConnectionLifetime = TimeSpan.FromMinutes(2),
             AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate | DecompressionMethods.Brotli,
             ConnectCallback = ConnectValidatedSocketAsync
@@ -78,7 +89,7 @@ public sealed class SafePublicHttpClient : IDisposable
 
         _httpClient = new HttpClient(handler, disposeHandler: true)
         {
-            Timeout = timeout ?? TimeSpan.FromSeconds(10)
+            Timeout = Timeout.InfiniteTimeSpan
         };
     }
 
@@ -96,14 +107,15 @@ public sealed class SafePublicHttpClient : IDisposable
 
         _dnsResolver = dnsResolver;
         _maxResponseBytes = maxResponseBytes;
+        _requestTimeout = timeout ?? TimeSpan.FromSeconds(10);
         _httpClient = new HttpClient(innerHandler, disposeHandler: false)
         {
-            Timeout = timeout ?? TimeSpan.FromSeconds(10)
+            Timeout = Timeout.InfiniteTimeSpan
         };
     }
 
     /// <summary>
-    /// Performs a GET request with scheme validation, DNS SSRF checks, manual redirect verification (max 3 hops), and streaming byte-cap enforcement.
+    /// Performs a GET request with scheme validation, DNS SSRF checks, full-origin redirect header hygiene (max 3 hops), total request timeout (headers + body), and streaming byte-cap enforcement.
     /// </summary>
     public async Task<SafeHttpResponse> GetStringAsync(
         Uri uri,
@@ -113,17 +125,21 @@ public sealed class SafePublicHttpClient : IDisposable
     {
         ArgumentNullException.ThrowIfNull(uri);
 
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeoutCts.CancelAfter(_requestTimeout);
+        var effectiveCt = timeoutCts.Token;
+
         var currentUri = uri;
-        var originalHost = uri.Host;
 
         for (var hop = 0; hop <= MaxRedirects; hop++)
         {
-            await ValidateUriAndDnsAsync(currentUri, cancellationToken);
+            await ValidateUriAndDnsAsync(currentUri, effectiveCt);
 
+            var sameOrigin = IsSameOrigin(uri, currentUri);
             using var request = new HttpRequestMessage(HttpMethod.Get, currentUri);
             request.Headers.UserAgent.ParseAdd(DefaultUserAgent);
 
-            if (!string.IsNullOrWhiteSpace(ifNoneMatch) && currentUri.Host.Equals(originalHost, StringComparison.OrdinalIgnoreCase))
+            if (!string.IsNullOrWhiteSpace(ifNoneMatch) && sameOrigin)
             {
                 request.Headers.TryAddWithoutValidation("If-None-Match", ifNoneMatch);
             }
@@ -132,9 +148,7 @@ public sealed class SafePublicHttpClient : IDisposable
             {
                 foreach (var kvp in headers)
                 {
-                    // Never forward Authorization credentials across hosts on redirect.
-                    if (kvp.Key.Equals("Authorization", StringComparison.OrdinalIgnoreCase) &&
-                        !currentUri.Host.Equals(originalHost, StringComparison.OrdinalIgnoreCase))
+                    if (!sameOrigin && OriginScopedHeaders.Contains(kvp.Key))
                     {
                         continue;
                     }
@@ -143,7 +157,7 @@ public sealed class SafePublicHttpClient : IDisposable
                 }
             }
 
-            using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, effectiveCt);
 
             if (IsRedirect(response.StatusCode) && response.Headers.Location is not null)
             {
@@ -169,12 +183,17 @@ public sealed class SafePublicHttpClient : IDisposable
                 return new SafeHttpResponse(response.StatusCode, string.Empty, etag, rateLimitRemaining, retryAfter, currentUri);
             }
 
-            var body = await ReadBoundedStringAsync(response.Content, cancellationToken);
+            var body = await ReadBoundedStringAsync(response.Content, effectiveCt);
             return new SafeHttpResponse(response.StatusCode, body, etag, rateLimitRemaining, retryAfter, currentUri);
         }
 
         throw new InvalidOperationException($"Failed to resolve redirects for '{uri}'.");
     }
+
+    private static bool IsSameOrigin(Uri original, Uri candidate) =>
+        original.Scheme.Equals(candidate.Scheme, StringComparison.OrdinalIgnoreCase) &&
+        original.IdnHost.Equals(candidate.IdnHost, StringComparison.OrdinalIgnoreCase) &&
+        original.Port == candidate.Port;
 
     private async Task ValidateUriAndDnsAsync(Uri uri, CancellationToken cancellationToken)
     {
@@ -186,7 +205,8 @@ public sealed class SafePublicHttpClient : IDisposable
             throw new SsrfBlockedException($"Blocked non-HTTP(S) URI scheme: '{uri.Scheme}'.");
         }
 
-        if (IPAddress.TryParse(uri.Host, out var literalIp))
+        var rawHost = uri.DnsSafeHost;
+        if (IPAddress.TryParse(rawHost, out var literalIp))
         {
             if (!IpAddressSecurity.IsPublicRoutable(literalIp))
             {
@@ -225,7 +245,6 @@ public sealed class SafePublicHttpClient : IDisposable
             throw new SsrfBlockedException($"DNS resolution returned no addresses for '{context.DnsEndPoint.Host}'.");
         }
 
-        // Validate EVERY returned IP before opening any TCP socket (closes DNS-rebinding TOCTOU).
         foreach (var ip in addresses)
         {
             if (!IpAddressSecurity.IsPublicRoutable(ip))
@@ -243,15 +262,28 @@ public sealed class SafePublicHttpClient : IDisposable
                 NoDelay = true
             };
 
+            var ownershipTransferred = false;
             try
             {
                 await socket.ConnectAsync(new IPEndPoint(ip, context.DnsEndPoint.Port), cancellationToken);
-                return new NetworkStream(socket, ownsSocket: true);
+                var stream = new NetworkStream(socket, ownsSocket: true);
+                ownershipTransferred = true;
+                return stream;
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (OperationCanceledException)
             {
-                socket.Dispose();
+                throw;
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
                 lastException = ex;
+            }
+            finally
+            {
+                if (!ownershipTransferred)
+                {
+                    socket.Dispose();
+                }
             }
         }
 

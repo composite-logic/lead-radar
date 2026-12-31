@@ -66,19 +66,26 @@ public sealed class ManageLeadUseCase
             ?? throw new KeyNotFoundException($"No lead found for domain '{domain.Value}'.");
 
         var now = _timeProvider.GetUtcNow();
+        if (followUpDays.HasValue && followUpDays.Value < 0)
+        {
+            throw new ArgumentException("Option '--follow-up-days' must be >= 0 (use 0 to clear).", nameof(followUpDays));
+        }
+
+        var clearFollowUp = followUpDays == 0;
         DateTimeOffset? nextFollowUp = followUpDays.HasValue && followUpDays.Value > 0
             ? now.AddDays(followUpDays.Value)
             : null;
 
-        var updated = existing.ApplyTriage(newStatus, note, nextFollowUp, dismissalReason, now);
-        await _repository.UpsertLeadAsync(updated, cancellationToken);
+        var updated = existing.ApplyTriage(newStatus, note, nextFollowUp, dismissalReason, now, clearFollowUp);
+        SuppressionEntry? suppression = null;
 
         if (addSuppression || (newStatus == LeadStatus.Dismissed && dismissalReason is DismissalReason.Agency or DismissalReason.FaangOrEnterprise))
         {
             var reason = dismissalReason == DismissalReason.None ? DismissalReason.Other : dismissalReason;
-            await _repository.AddSuppressionAsync(new SuppressionEntry(domain.Value, reason, now, note), cancellationToken);
+            suppression = new SuppressionEntry(domain.Value, reason, now, note);
         }
 
+        await _repository.UpdateTriageAsync(updated, suppression, cancellationToken);
         return updated;
     }
 }
@@ -107,6 +114,38 @@ public sealed class ExportDigestUseCase
         _timeProvider = timeProvider;
     }
 
+    /// <summary>Renders matching leads across one or more formats from a single consistent database snapshot.</summary>
+    public async Task<IReadOnlyDictionary<string, (string Content, int LeadCount)>> RenderManyAsync(
+        IEnumerable<string> formats,
+        LeadQuery query,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(formats);
+        ArgumentNullException.ThrowIfNull(query);
+
+        var requested = formats.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        foreach (var fmt in requested)
+        {
+            if (!_renderers.ContainsKey(fmt))
+            {
+                throw new ArgumentException($"Unsupported export format '{fmt}'.", nameof(formats));
+            }
+        }
+
+        await _repository.InitializeAsync(cancellationToken);
+        var leads = await _repository.QueryAsync(query, cancellationToken);
+        var latestRun = await _repository.GetLatestScanRunAsync(cancellationToken);
+        var now = _timeProvider.GetUtcNow();
+
+        var results = new Dictionary<string, (string Content, int LeadCount)>(StringComparer.OrdinalIgnoreCase);
+        foreach (var fmt in requested)
+        {
+            results[fmt] = (_renderers[fmt].Render(leads, latestRun, now), leads.Count);
+        }
+
+        return results;
+    }
+
     /// <summary>Renders matching leads in the requested format (<c>html</c>, <c>md</c>, <c>json</c>, <c>csv</c>).</summary>
     public async Task<(string Content, int LeadCount)> RenderAsync(
         string format,
@@ -114,17 +153,7 @@ public sealed class ExportDigestUseCase
         CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(format);
-        ArgumentNullException.ThrowIfNull(query);
-
-        if (!_renderers.TryGetValue(format, out var renderer))
-        {
-            throw new ArgumentException($"Unsupported export format '{format}'.", nameof(format));
-        }
-
-        await _repository.InitializeAsync(cancellationToken);
-        var leads = await _repository.QueryAsync(query, cancellationToken);
-        var latestRun = await _repository.GetLatestScanRunAsync(cancellationToken);
-        var rendered = renderer.Render(leads, latestRun, _timeProvider.GetUtcNow());
-        return (rendered, leads.Count);
+        var rendered = await RenderManyAsync([format], query, cancellationToken);
+        return rendered[format];
     }
 }

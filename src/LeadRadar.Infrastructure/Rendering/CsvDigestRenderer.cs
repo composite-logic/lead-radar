@@ -70,12 +70,12 @@ public sealed class CsvDigestRenderer : IDigestRenderer
             return false;
         }
 
-        if (value[0] is '=' or '+' or '-' or '@' or '\t' or '\r')
+        if (value[0] is '=' or '+' or '-' or '@' or '\t' or '\r' or '\uFEFF')
         {
             return true;
         }
 
-        var trimmed = value.TrimStart();
+        var trimmed = value.TrimStart(' ', '\t', '\r', '\n', '\uFEFF');
         return trimmed.Length > 0 && trimmed[0] is '=' or '+' or '-' or '@';
     }
 }

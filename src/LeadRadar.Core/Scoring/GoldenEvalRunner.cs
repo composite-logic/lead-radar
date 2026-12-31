@@ -117,7 +117,7 @@ public static class GoldenEvalRunner
         var precision = (tp + fp) == 0 ? 1.0 : (double)tp / (tp + fp);
         var recall = (tp + fn) == 0 ? 1.0 : (double)tp / (tp + fn);
         var offerAccuracy = offerExpectedCount == 0 ? 1.0 : (double)offerMatchedCount / offerExpectedCount;
-        var passed = fp == 0 && recall >= 0.95 && offerAccuracy >= 0.90;
+        var passed = cases.Count > 0 && fp == 0 && recall >= 0.95 && offerAccuracy >= 0.90;
 
         return new GoldenEvalReport(
             TotalCases: cases.Count,
